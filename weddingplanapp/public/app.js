@@ -1,0 +1,657 @@
+/* אתר החתונה של זהר וזיו – תקציב, השוואת ספקים וספירה לאחור */
+(() => {
+  'use strict';
+
+  // ---------- מצב ----------
+  const S = { settings: {}, budget: [], vendors: [] };
+  const ui = { vendorCat: null, vendorView: 'cards', vendorSort: 'price', showRejected: false };
+  try { Object.assign(ui, JSON.parse(localStorage.getItem('wed-ui') || '{}')); } catch {}
+  const saveUi = () => { try { localStorage.setItem('wed-ui', JSON.stringify(ui)); } catch {} };
+
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const nf = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 0 });
+  const money = (n) => (n === null || n === undefined || isNaN(n) ? '—' : '₪' + nf.format(Math.round(n)));
+  const signed = (n) => `<span dir="ltr">${n > 0 ? '+' : n < 0 ? '−' : ''}${money(Math.abs(n))}</span>`;
+
+  const CAT_ICONS = {
+    'אולם': '🏛️', 'צלמים': '📸', 'מוזיקה': '🎶', "דיג'יי": '🎧', 'לבוש': '👗', 'טיפוח': '💅', 'דת': '💍',
+    'טכני': '🧰', 'שטויות': '🎉', 'איפור + שיער': '💄', 'מנהל אירוע': '📋', 'עיצוב': '💐', 'הסעות': '🚌',
+  };
+  const catIcon = (c) => CAT_ICONS[c] || '✨';
+  const PALETTE = ['#B5121B', '#E63946', '#7A0C14', '#F28B95', '#C9A227', '#4A1C1F', '#FFB3BA', '#9C6B6F', '#D96C75', '#5E0B12', '#E9C46A', '#B08488'];
+  const STATUS_TXT = { chosen: 'נבחר ✓', considering: 'בבדיקה', rejected: 'נפסל' };
+
+  // ---------- חישובים ----------
+  const itemCost = (it) => (it.qty != null && it.unit_price != null ? it.qty * it.unit_price : it.amount || 0);
+  const categories = (list) => { const seen = []; for (const x of list) if (!seen.includes(x.category)) seen.push(x.category); return seen; };
+  const catColor = (c) => PALETTE[categories(S.budget).indexOf(c) % PALETTE.length] || PALETTE[0];
+  function totals() {
+    const inc = S.settings.income || { guests: 0, avgGift: 0, extra: [] };
+    const gifts = (inc.guests || 0) * (inc.avgGift || 0);
+    const extra = (inc.extra || []).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+    const income = gifts + extra;
+    const expenses = S.budget.reduce((a, it) => a + itemCost(it), 0);
+    const paid = S.budget.reduce((a, it) => a + (it.paid || 0), 0);
+    return { gifts, extra, income, expenses, paid, balance: income - expenses, toPay: expenses - paid, guests: inc.guests || 0 };
+  }
+  function weddingDate() {
+    const [y, m, d] = (S.settings.weddingDate || '2027-12-12').split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  function daysLeft() {
+    const n = new Date();
+    return Math.round((weddingDate() - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+  }
+  const fmtDate = (d) => `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
+  const linkedItem = (v) => {
+    if (v.budget_item_id) return S.budget.find((b) => b.id === v.budget_item_id) || null;
+    const nm = (S.settings.vendorCategoryLinks || {})[v.category];
+    return nm ? S.budget.find((b) => b.name === nm) || null : null;
+  };
+
+  // ---------- API ----------
+  async function api(op, payload = {}) {
+    const r = await fetch('/api/data', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ op, ...payload }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLogin(); throw new Error('auth'); }
+    if (!r.ok) { toast(j.message || j.error || 'משהו השתבש'); throw new Error(j.error); }
+    Object.assign(S, j);
+    render();
+    return j;
+  }
+
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  // ---------- ניווט ----------
+  const route = () => (location.hash.replace('#', '').split('/')[0] || 'home');
+  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+
+  let clockTimer;
+  function render() {
+    const r = route();
+    $$('#tabs a').forEach((a) => a.classList.toggle('active', a.dataset.route === r));
+    $('#brand-names').textContent = S.settings.coupleNames || 'זהר & זיו';
+    clearInterval(clockTimer);
+    const v = $('#view');
+    if (r === 'budget') v.innerHTML = viewBudget();
+    else if (r === 'vendors') v.innerHTML = viewVendors();
+    else if (r === 'settings') v.innerHTML = viewSettings();
+    else { v.innerHTML = viewHome(); startClock(); }
+  }
+
+  // ---------- בית ----------
+  function viewHome() {
+    const t = totals();
+    const d = daysLeft();
+    const wd = weddingDate();
+    const dayName = wd.toLocaleDateString('he-IL', { weekday: 'long' });
+    const weeks = Math.floor(d / 7);
+    const months = monthsBetween(new Date(), wd);
+
+    const cats = categories(S.budget).map((c) => ({ c, sum: S.budget.filter((b) => b.category === c).reduce((a, b) => a + itemCost(b), 0) }))
+      .sort((a, b) => b.sum - a.sum);
+    const vcats = categories(S.vendors);
+    const chosenCount = vcats.filter((c) => S.vendors.some((v) => v.category === c && v.status === 'chosen')).length;
+    const paidPct = t.expenses ? Math.min(100, (t.paid / t.expenses) * 100) : 0;
+    const usePct = t.income ? Math.min(100, (t.expenses / t.income) * 100) : 0;
+
+    return `
+      <section class="hero">
+        <div class="hero-inner">
+          <div>
+            <div class="hero-label">${d > 0 ? 'נשארו עד החתונה' : d === 0 ? 'זה היום! 💍' : 'כבר נשואים ❤️'}</div>
+            <div class="hero-days num">${nf.format(Math.abs(d))}<small>ימים</small></div>
+            <div class="hero-meta">${d > 0 ? `שזה ${months} · או ${nf.format(weeks)} שבועות` : ''}</div>
+          </div>
+          <div class="clock" id="clock" aria-label="שעון ספירה לאחור"></div>
+        </div>
+        <div class="hero-date">
+          <span class="pill">💍 ${esc(S.settings.coupleNames || 'זהר & זיו')}</span>
+          <span class="pill">📅 ${dayName}, ${fmtDate(wd)}</span>
+        </div>
+      </section>
+
+      <div class="grid stats">
+        <div class="card stat"><div class="label">צפי הכנסות</div><div class="value num">${money(t.income)}</div>
+          <div class="hint">${nf.format(t.guests)} אורחים × ${money(S.settings.income?.avgGift)} + ${money(t.extra)}</div></div>
+        <div class="card stat"><div class="label">סך הוצאות מתוכננות</div><div class="value num">${money(t.expenses)}</div>
+          <div class="hint">${money(t.guests ? t.expenses / t.guests : 0)} לאורח</div></div>
+        <div class="card stat"><div class="label">${t.balance >= 0 ? 'נשאר בכיס' : 'חסר לנו'}</div>
+          <div class="value num ${t.balance >= 0 ? 'pos' : 'neg'}">${signed(t.balance)}</div>
+          <div class="hint">הכנסות פחות הוצאות</div></div>
+        <div class="card stat"><div class="label">שולם עד עכשיו</div><div class="value num">${money(t.paid)}</div>
+          <div class="progress" style="margin-top:8px"><i style="width:${paidPct}%"></i></div>
+          <div class="hint">נשאר לשלם ${money(t.toPay)}</div></div>
+      </div>
+
+      <div class="grid two-col">
+        <div class="card">
+          <h2>לאן הולך הכסף <a class="btn sm soft" href="#budget">לתקציב ←</a></h2>
+          <div class="donut-wrap">
+            ${donut(cats.map((x) => ({ v: x.sum, color: catColor(x.c) })), t.expenses)}
+            <ul class="legend">
+              ${cats.map((x) => `<li onclick="location.hash='budget'"><span class="sw" style="background:${catColor(x.c)}"></span>${catIcon(x.c)} ${esc(x.c)}
+                <span class="amt">${money(x.sum)}</span><span class="pct">${t.expenses ? Math.round((x.sum / t.expenses) * 100) : 0}%</span></li>`).join('')}
+            </ul>
+          </div>
+          <div style="margin-top:16px">
+            <div class="progress"><i style="width:${usePct}%; ${t.expenses > t.income ? 'background:#7A0C14' : ''}"></i></div>
+            <div class="bar-row"><span>ההוצאות הן ${t.income ? Math.round((t.expenses / t.income) * 100) : 0}% מההכנסות הצפויות</span><span>${money(t.income)}</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>ספקים · סגרנו ${chosenCount} מתוך ${vcats.length} <a class="btn sm soft" href="#vendors">להשוואה ←</a></h2>
+          <div class="progress" style="margin-bottom:14px"><i style="width:${vcats.length ? (chosenCount / vcats.length) * 100 : 0}%"></i></div>
+          <div class="vcat-list">
+            ${vcats.map((c) => {
+              const list = S.vendors.filter((v) => v.category === c);
+              const ch = list.find((v) => v.status === 'chosen');
+              const open = list.filter((v) => v.status === 'considering').length;
+              return `<a class="vcat-row" href="#vendors" data-goto-cat="${esc(c)}">
+                <span class="ico">${catIcon(c)}</span>
+                <span class="t"><b>${esc(c)}</b><span>${ch ? `נבחר: ${esc(ch.name)} · ${money(ch.price)}` : `${open} בבדיקה`}</span></span>
+                ${ch ? '<span class="chip chosen">סגור ✓</span>' : '<span class="chip considering">פתוח</span>'}
+              </a>`;
+            }).join('') || '<div class="muted">עוד אין ספקים</div>'}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function monthsBetween(a, b) {
+    let m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+    let anchor = new Date(a.getFullYear(), a.getMonth() + m, a.getDate());
+    if (anchor > b) { m--; anchor = new Date(a.getFullYear(), a.getMonth() + m, a.getDate()); }
+    const days = Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())) / 864e5);
+    return `${m} חודשים${days ? ` ו-${days} ימים` : ''}`;
+  }
+
+  function startClock() {
+    const el = $('#clock');
+    if (!el) return;
+    const tick = () => {
+      const ms = Math.max(0, weddingDate().getTime() + 19 * 3600e3 - Date.now()); // נניח חופה ב-19:00
+      const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60, s = Math.floor(ms / 1e3) % 60;
+      const p = (n) => String(n).padStart(2, '0');
+      el.innerHTML = `<div><b>${p(s)}</b><span>שניות</span></div><div><b>${p(m)}</b><span>דקות</span></div><div><b>${p(h)}</b><span>שעות</span></div>`;
+    };
+    tick(); clockTimer = setInterval(tick, 1000);
+  }
+
+  function donut(parts, total) {
+    const R = 80, C = 2 * Math.PI * R;
+    let off = 0;
+    const segs = total > 0 ? parts.filter((p) => p.v > 0).map((p) => {
+      const len = (p.v / total) * C;
+      const s = `<circle r="${R}" cx="100" cy="100" fill="none" stroke="${p.color}" stroke-width="30"
+        stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;
+      off += len; return s;
+    }).join('') : '';
+    return `<svg class="donut" viewBox="0 0 200 200" role="img" aria-label="התפלגות ההוצאות">
+      <circle r="${R}" cx="100" cy="100" fill="none" stroke="#FDECEE" stroke-width="30"/>${segs}
+      <text x="100" y="94" text-anchor="middle" font-size="13" fill="#7D6468">סה״כ</text>
+      <text x="100" y="118" text-anchor="middle" font-size="21" font-weight="700" fill="#2B1B1E">${money(total)}</text></svg>`;
+  }
+
+  // ---------- תקציב ----------
+  function viewBudget() {
+    const t = totals();
+    const inc = S.settings.income || { guests: 0, avgGift: 0, extra: [] };
+    const cats = categories(S.budget);
+    return `
+      <div class="page-title">
+        <div><h1>תקציב כללי</h1><p>לחצו על כל שורה כדי לערוך. הכול נשמר אוטומטית.</p></div>
+        <div style="display:flex;gap:8px"><button class="btn ghost" data-act="add-cat">+ קטגוריה</button><button class="btn" data-act="add-item">+ הוצאה</button></div>
+      </div>
+
+      <div class="card income-card">
+        <h2>💌 הכנסות צפויות</h2>
+        <div class="income-grid">
+          <label class="field"><span>מינימום מוזמנים</span><input type="number" inputmode="numeric" data-inc="guests" value="${inc.guests ?? ''}"></label>
+          <label class="field"><span>מתנה ממוצעת (₪)</span><input type="number" inputmode="numeric" data-inc="avgGift" value="${inc.avgGift ?? ''}"></label>
+          ${(inc.extra || []).map((x, i) => `
+            <label class="field"><span style="display:flex;justify-content:space-between">${esc(x.name)}
+              <button class="icon-btn" style="padding:0 4px" data-act="del-extra" data-i="${i}" title="מחיקה">✕</button></span>
+              <input type="number" inputmode="numeric" data-extra="${i}" value="${x.amount ?? ''}"></label>`).join('')}
+          <div><button class="btn soft" data-act="add-extra" style="width:100%">+ מקור הכנסה</button></div>
+        </div>
+        <div class="muted small" style="margin-top:10px">מתנות: ${nf.format(inc.guests || 0)} × ${money(inc.avgGift)} = <b>${money(t.gifts)}</b></div>
+      </div>
+
+      <div class="summary-strip">
+        <div class="card"><div class="label">סך תקציב (הכנסות)</div><div class="value num">${money(t.income)}</div></div>
+        <div class="card"><div class="label">סך הוצאות</div><div class="value num">${money(t.expenses)}</div></div>
+        <div class="card"><div class="label">הפרש</div><div class="value num ${t.balance >= 0 ? 'pos' : 'neg'}">${signed(t.balance)}</div></div>
+        <div class="card"><div class="label">שולם / נשאר לשלם</div><div class="value num">${money(t.paid)} <span class="muted small">/ ${money(t.toPay)}</span></div></div>
+      </div>
+
+      <div class="grid cats">
+        ${cats.map((c) => {
+          const items = S.budget.filter((b) => b.category === c);
+          const sum = items.reduce((a, b) => a + itemCost(b), 0);
+          const share = t.expenses ? (sum / t.expenses) * 100 : 0;
+          return `<div class="card cat-card">
+            <div class="cat-head"><span class="dot" style="background:${catColor(c)}"></span>
+              <h3>${catIcon(c)} ${esc(c)}</h3>
+              <button class="icon-btn" data-act="rename-cat" data-cat="${esc(c)}" title="שינוי שם">✎</button>
+              <span class="total num">${money(sum)}</span></div>
+            <div class="cat-share"><div class="progress"><i style="width:${share}%;background:${catColor(c)}"></i></div></div>
+            <ul class="items">
+              ${items.map((it) => `<li data-act="edit-item" data-id="${it.id}">
+                <div class="nm"><b>${esc(it.name)}</b>${
+                  it.qty != null && it.unit_price != null ? `<span>${nf.format(it.qty)} × ${money(it.unit_price)}${it.note ? ' · ' + esc(it.note) : ''}</span>`
+                  : it.note ? `<span>${esc(it.note)}</span>` : ''}</div>
+                <div class="amt">${it.amount == null && it.qty == null ? '<span class="muted">—</span>' : money(itemCost(it))}
+                  ${it.paid ? `<small>שולם ${money(it.paid)}</small>` : ''}</div>
+              </li>`).join('')}
+            </ul>
+            <div class="cat-foot"><button class="btn sm soft" data-act="add-item" data-cat="${esc(c)}">+ הוספה ל${esc(c)}</button>
+              <span class="muted small">${Math.round(share)}% מההוצאות</span></div>
+          </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function itemModal(it = {}) {
+    const isCalc = it.qty != null || it.unit_price != null;
+    openModal(it.id ? 'עריכת הוצאה' : 'הוצאה חדשה', `
+      <label class="field"><span>שם</span><input type="text" name="name" value="${esc(it.name || '')}" required></label>
+      <label class="field"><span>קטגוריה</span><input type="text" name="category" list="dl-bcats" value="${esc(it.category || '')}" required>
+        <datalist id="dl-bcats">${categories(S.budget).map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+      <div class="seg" role="tablist"><button type="button" data-mode="fixed" class="${isCalc ? '' : 'on'}">סכום קבוע</button><button type="button" data-mode="calc" class="${isCalc ? 'on' : ''}">כמות × מחיר</button></div>
+      <div data-show="fixed" ${isCalc ? 'hidden' : ''}><label class="field"><span>סכום (₪)</span><input type="number" inputmode="decimal" name="amount" value="${it.amount ?? ''}"></label></div>
+      <div data-show="calc" class="row2" ${isCalc ? '' : 'hidden'}>
+        <label class="field"><span>כמות</span><input type="number" inputmode="decimal" name="qty" value="${it.qty ?? ''}"></label>
+        <label class="field"><span>מחיר ליחידה (₪)</span><input type="number" inputmode="decimal" name="unit_price" value="${it.unit_price ?? ''}"></label>
+      </div>
+      <label class="field"><span>כמה כבר שילמנו (₪)</span><input type="number" inputmode="decimal" name="paid" value="${it.paid || ''}"></label>
+      <label class="field"><span>הערה</span><input type="text" name="note" value="${esc(it.note || '')}"></label>
+    `, {
+      danger: it.id ? { label: 'מחיקה', fn: async () => { if (confirm(`למחוק את "${it.name}"?`)) { await api('budget.delete', { id: it.id }); return true; } } } : null,
+      onOpen: (m) => {
+        $$('[data-mode]', m).forEach((b) => b.onclick = () => {
+          $$('[data-mode]', m).forEach((x) => x.classList.toggle('on', x === b));
+          $$('[data-show]', m).forEach((x) => (x.hidden = x.dataset.show !== b.dataset.mode));
+        });
+      },
+      submit: async (f, m) => {
+        const calc = $('[data-mode="calc"]', m).classList.contains('on');
+        const item = { id: it.id, name: f.name, category: f.category, paid: f.paid, note: f.note,
+          qty: calc ? f.qty : null, unit_price: calc ? f.unit_price : null, amount: calc ? null : f.amount };
+        await api('budget.upsert', { item });
+        toast('נשמר ✓');
+      },
+    });
+  }
+
+  // ---------- ספקים ----------
+  function viewVendors() {
+    const cats = categories(S.vendors);
+    if (!ui.vendorCat || !cats.includes(ui.vendorCat)) ui.vendorCat = cats[0] || null;
+    const cat = ui.vendorCat;
+    let list = S.vendors.filter((v) => v.category === cat);
+    const rejectedCount = list.filter((v) => v.status === 'rejected').length;
+    if (!ui.showRejected) list = list.filter((v) => v.status !== 'rejected');
+    const sorters = {
+      price: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity),
+      rating: (a, b) => (b.rating || 0) - (a.rating || 0),
+      name: (a, b) => a.name.localeCompare(b.name, 'he'),
+    };
+    list.sort((a, b) => (a.status === 'chosen' ? -1 : 0) - (b.status === 'chosen' ? -1 : 0) || sorters[ui.vendorSort](a, b));
+    const priced = list.filter((v) => v.price != null && v.status !== 'rejected');
+    const minPrice = priced.length ? Math.min(...priced.map((v) => v.price)) : null;
+    const ref = list.map(linkedItem).find(Boolean) || (cat && linkedItem({ category: cat }));
+
+    return `
+      <div class="page-title">
+        <div><h1>השוואת ספקים</h1><p>בוחרים קטגוריה, משווים, ולוחצים "בחרנו!" – והתקציב מתעדכן.</p></div>
+        <button class="btn" data-act="add-vendor">+ ספק</button>
+      </div>
+      <div class="vtabs">
+        ${cats.map((c) => {
+          const n = S.vendors.filter((v) => v.category === c && v.status !== 'rejected').length;
+          const ch = S.vendors.some((v) => v.category === c && v.status === 'chosen');
+          return `<button class="vtab ${c === cat ? 'active' : ''}" data-act="vcat" data-cat="${esc(c)}">${catIcon(c)} ${esc(c)} <span class="cnt">${n}</span>${ch ? '<span class="ok">✓</span>' : ''}</button>`;
+        }).join('')}
+        <button class="vtab" data-act="add-vendor" data-newcat="1">+ קטגוריה חדשה</button>
+      </div>
+      ${cat ? `
+      <div class="toolbar">
+        <div class="seg"><button class="${ui.vendorView === 'cards' ? 'on' : ''}" data-act="vview" data-v="cards">כרטיסים</button><button class="${ui.vendorView === 'table' ? 'on' : ''}" data-act="vview" data-v="table">טבלת השוואה</button></div>
+        <label class="check">מיון:
+          <select data-act="vsort" style="width:auto;padding:6px 10px">
+            <option value="price" ${ui.vendorSort === 'price' ? 'selected' : ''}>מחיר</option>
+            <option value="rating" ${ui.vendorSort === 'rating' ? 'selected' : ''}>דירוג</option>
+            <option value="name" ${ui.vendorSort === 'name' ? 'selected' : ''}>שם</option>
+          </select></label>
+        <span class="spacer"></span>
+        ${rejectedCount ? `<label class="check"><input type="checkbox" data-act="vrej" ${ui.showRejected ? 'checked' : ''}> הצגת פסולים (${rejectedCount})</label>` : ''}
+        <button class="icon-btn" data-act="rename-vcat" data-cat="${esc(cat)}" title="שינוי שם הקטגוריה">✎ שינוי שם</button>
+      </div>
+      ${ref ? `<div class="budget-ref">💰 <span>בתקציב: <b>${esc(ref.name)}</b> (${esc(ref.category)})</span> <b class="num">${money(itemCost(ref))}</b>
+        <span class="muted small">· כל ספק מראה כמה הוא מעל/מתחת לסכום הזה</span></div>` : ''}
+      ${list.length === 0 ? `<div class="card empty"><div class="big">🤝</div>אין עדיין ספקים בקטגוריה הזו<br><br><button class="btn" data-act="add-vendor">+ הוספת ספק</button></div>`
+        : ui.vendorView === 'table' ? vendorTable(list, minPrice) : `<div class="vgrid">${list.map((v) => vendorCard(v, minPrice)).join('')}</div>`}
+      ` : `<div class="card empty"><div class="big">🤝</div>עוד אין ספקים. מתחילים?<br><br><button class="btn" data-act="add-vendor">+ ספק ראשון</button></div>`}`;
+  }
+
+  function diffHtml(v) {
+    const li = linkedItem(v);
+    if (!li || v.price == null || v.status === 'chosen') return '';
+    const d = v.price - itemCost(li);
+    if (d === 0) return '<span class="diff muted">בדיוק לפי התקציב</span>';
+    return `<span class="diff ${d > 0 ? 'neg' : 'pos'}">${money(Math.abs(d))} ${d > 0 ? 'מעל התקציב' : 'מתחת לתקציב'}</span>`;
+  }
+  const stars = (v) => `<span class="stars" title="דירוג">${[1, 2, 3, 4, 5].map((n) =>
+    `<button data-act="rate" data-id="${v.id}" data-n="${n}" class="${n <= (v.rating || 0) ? 'on' : ''}" aria-label="${n} כוכבים">★</button>`).join('')}</span>`;
+  const lines = (s) => String(s || '').split(/\n|,\s+(?![^(]*\))/).map((x) => x.trim()).filter(Boolean);
+
+  function vendorCard(v, minPrice) {
+    const inc = lines(v.includes);
+    const best = v.price != null && v.price === minPrice && v.status !== 'rejected';
+    return `<div class="card vcard ${v.status}">
+      <div class="top">
+        <div><h3>${esc(v.name)}</h3>${stars(v)}</div>
+        <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
+          <span class="chip ${v.status}">${STATUS_TXT[v.status]}</span>${best ? '<span class="chip best">הכי זול</span>' : ''}
+        </div>
+      </div>
+      <div class="price num">${v.price != null ? money(v.price) : '<span class="muted" style="font-size:1.1rem">אין הצעת מחיר</span>'}
+        ${v.price_text ? `<small>${esc(v.price_text)}</small>` : ''}</div>
+      ${diffHtml(v)}
+      ${v.location || v.phone || v.deposit ? `<div class="meta">${v.location ? `<span>📍 ${esc(v.location)}</span>` : ''}${v.phone ? `<a href="tel:${esc(v.phone)}">📞 ${esc(v.phone)}</a>` : ''}${v.deposit ? `<span>💳 מקדמה ${money(v.deposit)}</span>` : ''}</div>` : ''}
+      ${inc.length ? `<ul class="incl">${inc.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${v.notes ? `<div class="notes ${v.notes.length > 160 ? 'clamp' : ''}">${esc(v.notes)}</div>${v.notes.length > 160 ? '<button class="more" data-act="more">קראו עוד</button>' : ''}` : ''}
+      <div class="vactions">
+        ${v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו! 💍</button>` : `<button class="btn sm soft" data-act="status" data-s="considering" data-id="${v.id}">ביטול בחירה</button>`}
+        <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>
+        ${v.status === 'rejected' ? `<button class="btn sm soft" data-act="status" data-s="considering" data-id="${v.id}">החזרה</button>`
+          : v.status !== 'chosen' ? `<button class="btn sm danger" data-act="status" data-s="rejected" data-id="${v.id}">פסילה</button>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function vendorTable(list, minPrice) {
+    const rows = [
+      ['סטטוס', (v) => `<span class="chip ${v.status}">${STATUS_TXT[v.status]}</span>`],
+      ['מחיר', (v) => (v.price != null ? money(v.price) : '—') + (v.price_text ? `<div class="muted small">${esc(v.price_text)}</div>` : ''), (v) => v.price != null && v.price === minPrice],
+      ['מול התקציב', (v) => diffHtml(v) || '—'],
+      ['דירוג', (v) => stars(v)],
+      ['מה כלול', (v) => `<div class="pre">${esc(v.includes) || '—'}</div>`],
+      ['מיקום', (v) => esc(v.location) || '—'],
+      ['מקדמה', (v) => (v.deposit ? money(v.deposit) : '—')],
+      ['הערות', (v) => `<div class="pre">${esc(v.notes) || '—'}</div>`],
+      ['', (v) => v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו!</button> <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`
+        : `<button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`],
+    ];
+    return `<div class="cmp-wrap"><table class="cmp"><thead><tr><th></th>${list.map((v) => `<th>${esc(v.name)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([label, f, best]) => `<tr><th>${label}</th>${list.map((v) =>
+        `<td class="${best && best(v) ? 'best' : ''} ${v.status === 'chosen' ? 'col-chosen' : ''}">${f(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function vendorModal(v = {}) {
+    const linkOpts = S.budget.map((b) => `<option value="${b.id}" ${v.budget_item_id === b.id ? 'selected' : ''}>${esc(b.category)} · ${esc(b.name)}</option>`).join('');
+    openModal(v.id ? `עריכת ${v.name}` : 'ספק חדש', `
+      <div class="row2">
+        <label class="field"><span>שם הספק</span><input type="text" name="name" value="${esc(v.name || '')}" required></label>
+        <label class="field"><span>קטגוריה</span><input type="text" name="category" list="dl-vcats" value="${esc(v.category ?? ui.vendorCat ?? '')}" required>
+          <datalist id="dl-vcats">${categories(S.vendors).map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+      </div>
+      <div class="row2">
+        <label class="field"><span>מחיר כולל (₪) – להשוואה</span><input type="number" inputmode="decimal" name="price" value="${v.price ?? ''}"></label>
+        <label class="field"><span>מחיר כפי שנאמר (טווח / הערה)</span><input type="text" name="price_text" value="${esc(v.price_text || '')}" placeholder="למשל 8,500–9,000"></label>
+      </div>
+      <div class="row3">
+        <label class="field"><span>מיקום</span><input type="text" name="location" value="${esc(v.location || '')}"></label>
+        <label class="field"><span>טלפון</span><input type="tel" name="phone" value="${esc(v.phone || '')}"></label>
+        <label class="field"><span>מקדמה ששולמה (₪)</span><input type="number" inputmode="decimal" name="deposit" value="${v.deposit || ''}"></label>
+      </div>
+      <label class="field"><span>מה כלול (שורה לכל פריט)</span><textarea name="includes">${esc(v.includes || '')}</textarea></label>
+      <label class="field"><span>הערות והתרשמות</span><textarea name="notes" rows="4">${esc(v.notes || '')}</textarea></label>
+      <div class="row2">
+        <label class="field"><span>סטטוס</span><select name="status">
+          ${Object.entries(STATUS_TXT).map(([k, t]) => `<option value="${k}" ${(v.status || 'considering') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="field"><span>שורה בתקציב</span><select name="budget_item_id"><option value="">— לפי הקטגוריה —</option>${linkOpts}</select></label>
+      </div>
+      <input type="hidden" name="rating" value="${v.rating || 0}">
+    `, {
+      danger: v.id ? { label: 'מחיקה', fn: async () => { if (confirm(`למחוק את ${v.name}?`)) { await api('vendor.delete', { id: v.id }); return true; } } } : null,
+      submit: async (f) => {
+        await api('vendor.upsert', { item: { ...f, id: v.id } });
+        ui.vendorCat = f.category; saveUi(); render();
+        toast('נשמר ✓');
+      },
+    });
+  }
+
+  function chooseModal(v) {
+    const li = linkedItem(v);
+    const opts = S.budget.map((b) => `<option value="${b.id}" ${li && li.id === b.id ? 'selected' : ''}>${esc(b.category)} · ${esc(b.name)} (${money(itemCost(b))})</option>`).join('');
+    openModal(`בוחרים את ${v.name}? 💍`, `
+      <p style="margin:0">${esc(v.name)} יסומן/תסומן כנבחר/ת ב"${esc(v.category)}"${S.vendors.some((x) => x.category === v.category && x.status === 'chosen' && x.id !== v.id) ? ' (הבחירה הקודמת תחזור ל"בבדיקה")' : ''}.</p>
+      <label class="field"><span>איזו שורה בתקציב זה מחליף?</span><select name="budget"><option value="">בלי לקשר לתקציב</option>${opts}</select></label>
+      ${v.price != null ? `<label class="check"><input type="checkbox" name="update" checked> לעדכן את הסכום בתקציב ל-${money(v.price)}${v.deposit ? ` ולסמן ששולמה מקדמה ${money(v.deposit)}` : ''}</label>` : ''}
+    `, {
+      okLabel: 'כן, בחרנו!',
+      submit: async (f) => {
+        await api('vendor.choose', { id: v.id, budgetItemId: f.budget ? Number(f.budget) : null, updateBudget: !!f.update });
+        toast('מזל טוב! הספק נבחר 🎉');
+      },
+    });
+  }
+
+  // ---------- הגדרות ----------
+  function viewSettings() {
+    return `
+      <div class="page-title"><div><h1>הגדרות</h1></div></div>
+      <div class="grid" style="max-width:640px">
+        <div class="card">
+          <h2>החתונה</h2>
+          <div class="grid">
+            <label class="field"><span>שמות</span><input type="text" data-set="coupleNames" value="${esc(S.settings.coupleNames || '')}"></label>
+            <label class="field"><span>תאריך החתונה</span><input type="date" data-set="weddingDate" value="${esc(S.settings.weddingDate || '')}"></label>
+          </div>
+        </div>
+        <div class="card">
+          <h2>ייצוא</h2>
+          <p class="muted" style="margin-top:0">קבצי CSV שנפתחים באקסל.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="export-budget">⬇ תקציב</button><button class="btn ghost" data-act="export-vendors">⬇ ספקים</button></div>
+        </div>
+        <div class="card">
+          <h2>חשבון</h2>
+          <button class="btn danger" data-act="logout">יציאה</button>
+        </div>
+      </div>`;
+  }
+
+  function csv(rows) {
+    const c = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+    return '﻿' + rows.map((r) => r.map(c).join(',')).join('\r\n');
+  }
+  function download(name, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // ---------- מודאל ----------
+  function openModal(title, bodyHtml, opts = {}) {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="modal-bg"><form class="modal" novalidate>
+      <header><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="סגירה">✕</button></header>
+      <div class="body">${bodyHtml}</div>
+      <footer>${opts.danger ? `<button type="button" class="btn danger" data-danger>${opts.danger.label}</button>` : ''}<span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>ביטול</button><button type="submit" class="btn">${opts.okLabel || 'שמירה'}</button></footer>
+    </form></div>`;
+    const bg = $('.modal-bg', root), form = $('form', root);
+    const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    bg.addEventListener('mousedown', (e) => { if (e.target === bg) close(); });
+    $$('[data-close]', root).forEach((b) => (b.onclick = close));
+    if (opts.danger) $('[data-danger]', root).onclick = async () => { if (await opts.danger.fn()) close(); };
+    opts.onOpen && opts.onOpen(form);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const req = $$('[required]', form).find((x) => !x.value.trim());
+      if (req) { req.focus(); req.style.borderColor = '#D7192A'; return; }
+      const f = {};
+      for (const el of form.elements) if (el.name) f[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+      const btn = $('button[type=submit]', form); btn.disabled = true;
+      try { await opts.submit(f, form); close(); } catch { btn.disabled = false; }
+    };
+    setTimeout(() => { const first = $('input[type=text], input[type=number]', form); first && !('ontouchstart' in window) && first.focus(); }, 50);
+  }
+
+  function promptModal(title, label, value, fn) {
+    openModal(title, `<label class="field"><span>${esc(label)}</span><input type="text" name="v" value="${esc(value)}" required></label>`, {
+      submit: async (f) => fn(f.v.trim()),
+    });
+  }
+
+  // ---------- אירועים ----------
+  let saveSettingsTimer;
+  function saveSettings(patch, rerender = false) {
+    Object.assign(S.settings, patch);
+    clearTimeout(saveSettingsTimer);
+    saveSettingsTimer = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/data', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ op: 'settings.save', data: S.settings }) });
+        if (!r.ok) throw new Error();
+        toast('נשמר ✓');
+      } catch { toast('השמירה נכשלה'); }
+    }, 500);
+    if (rerender) render();
+  }
+
+  document.addEventListener('click', async (e) => {
+    const goto = e.target.closest('[data-goto-cat]');
+    if (goto) { ui.vendorCat = goto.dataset.gotoCat; saveUi(); }
+    const el = e.target.closest('[data-act]');
+    if (!el || el.tagName === 'SELECT' || el.tagName === 'INPUT') return;
+    const act = el.dataset.act, id = Number(el.dataset.id);
+    const vendor = () => S.vendors.find((v) => v.id === id);
+    switch (act) {
+      case 'add-item': itemModal({ category: el.dataset.cat || categories(S.budget)[0] || '' }); break;
+      case 'edit-item': itemModal(S.budget.find((b) => b.id === id)); break;
+      case 'add-cat': promptModal('קטגוריה חדשה', 'שם הקטגוריה', '', async (name) => {
+        itemModal({ category: name });
+      }); break;
+      case 'rename-cat': promptModal('שינוי שם קטגוריה', 'שם חדש', el.dataset.cat, async (to) => {
+        await api('budget.renameCategory', { from: el.dataset.cat, to });
+      }); break;
+      case 'rename-vcat': promptModal('שינוי שם קטגוריה', 'שם חדש', el.dataset.cat, async (to) => {
+        await api('vendor.renameCategory', { from: el.dataset.cat, to }); ui.vendorCat = to; saveUi(); render();
+      }); break;
+      case 'add-extra': {
+        const inc = S.settings.income || (S.settings.income = { guests: 0, avgGift: 0, extra: [] });
+        promptModal('מקור הכנסה חדש', 'שם (למשל: מתנה מסבתא)', '', async (name) => {
+          inc.extra = [...(inc.extra || []), { name, amount: 0 }]; saveSettings({ income: inc }, true);
+        }); break;
+      }
+      case 'del-extra': {
+        e.preventDefault();
+        const inc = S.settings.income; const x = inc.extra[Number(el.dataset.i)];
+        if (confirm(`למחוק את "${x.name}"?`)) { inc.extra.splice(Number(el.dataset.i), 1); saveSettings({ income: inc }, true); }
+        break;
+      }
+      case 'vcat': ui.vendorCat = el.dataset.cat; saveUi(); render(); break;
+      case 'vview': ui.vendorView = el.dataset.v; saveUi(); render(); break;
+      case 'add-vendor': vendorModal(el.dataset.newcat ? { category: '' } : {}); break;
+      case 'edit-vendor': vendorModal(vendor()); break;
+      case 'choose': chooseModal(vendor()); break;
+      case 'status': await api('vendor.status', { id, status: el.dataset.s }); break;
+      case 'rate': { const v = vendor(); const n = Number(el.dataset.n); await api('vendor.upsert', { item: { ...v, rating: v.rating === n ? 0 : n } }); break; }
+      case 'more': { const n = el.previousElementSibling; n.classList.toggle('clamp'); el.textContent = n.classList.contains('clamp') ? 'קראו עוד' : 'פחות'; break; }
+      case 'export-budget': download('תקציב.csv', csv([['קטגוריה', 'פריט', 'כמות', 'מחיר ליחידה', 'סכום', 'שולם', 'הערה'],
+        ...S.budget.map((b) => [b.category, b.name, b.qty ?? '', b.unit_price ?? '', itemCost(b), b.paid || 0, b.note])])); break;
+      case 'export-vendors': download('ספקים.csv', csv([['קטגוריה', 'שם', 'מחיר', 'מחיר כפי שנאמר', 'סטטוס', 'דירוג', 'מיקום', 'טלפון', 'מקדמה', 'מה כלול', 'הערות'],
+        ...S.vendors.map((v) => [v.category, v.name, v.price ?? '', v.price_text, STATUS_TXT[v.status], v.rating, v.location, v.phone, v.deposit, v.includes, v.notes])])); break;
+      case 'logout': await fetch('/api/login', { method: 'DELETE' }); location.reload(); break;
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.act === 'vsort') { ui.vendorSort = t.value; saveUi(); render(); }
+    if (t.dataset.act === 'vrej') { ui.showRejected = t.checked; saveUi(); render(); }
+    if (t.dataset.inc) { const inc = S.settings.income; inc[t.dataset.inc] = Number(t.value) || 0; saveSettings({ income: inc }, true); }
+    if (t.dataset.extra) { const inc = S.settings.income; inc.extra[Number(t.dataset.extra)].amount = Number(t.value) || 0; saveSettings({ income: inc }, true); }
+    if (t.dataset.set) saveSettings({ [t.dataset.set]: t.value });
+  });
+
+  // ---------- התחברות ----------
+  function showLogin() {
+    hideLoader();
+    $('#app').hidden = true;
+    const l = $('#login'); l.hidden = false;
+    const d = daysLeft();
+    l.innerHTML = `<div class="card login-card">
+      <img src="/icon.svg" alt="">
+      <h1>${esc(S.settings.coupleNames || 'זהר & זיו')}</h1>
+      <div class="muted">מתחתנים · 12.12.2027</div>
+      <div class="login-days"><b class="num">${nf.format(Math.max(0, d))}</b>ימים לחתונה 💍</div>
+      <form><input type="password" name="password" placeholder="סיסמה" autocomplete="current-password" required>
+        <button class="btn" type="submit">כניסה</button><div class="err"></div></form></div>`;
+    const f = $('form', l);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: f.password.value }) });
+      if (r.ok) { l.hidden = true; boot(); } else { $('.err', l).textContent = 'סיסמה שגויה, נסו שוב'; f.password.select(); }
+    };
+    setTimeout(() => f.password.focus(), 50);
+  }
+
+  function showSetup(msg) {
+    hideLoader();
+    $('#app').hidden = false;
+    $('#tabs').hidden = true;
+    $('#view').innerHTML = `<div class="card setup"><h2>כמעט מוכן! 🛠️</h2><p>${esc(msg)}</p>
+      <ol><li>בפרויקט ב-Vercel: <b>Storage</b> ← <b>Create Database</b> ← <b>Neon (Postgres)</b>.</li>
+      <li>לחברו לפרויקט (Connect Project) – משתנה <code>DATABASE_URL</code> נוסף לבד.</li>
+      <li><b>Deployments</b> ← Redeploy. הטבלאות ונתוני האקסל ייווצרו אוטומטית בכניסה הראשונה.</li></ol>
+      <button class="btn" onclick="location.reload()">לנסות שוב</button></div>`;
+  }
+
+  // ---------- מסך פתיחה ----------
+  const FIRST = !sessionStorage.getItem('wed-seen');
+  const loaderMin = new Promise((r) => setTimeout(r, FIRST ? 4100 : 300));
+  function hideLoader() {
+    const L = $('#loader'); if (!L || L.classList.contains('out')) return;
+    sessionStorage.setItem('wed-seen', '1');
+    L.classList.add('out'); setTimeout(() => L.remove(), 450);
+  }
+
+  async function boot() {
+    try {
+      const r = await fetch('/api/data', { credentials: 'same-origin' });
+      const j = await r.json().catch(() => ({}));
+      await loaderMin;
+      if (r.status === 401) return showLogin();
+      if (j.error === 'NO_DB') return showSetup(j.message);
+      if (!r.ok) return showSetup(j.message || 'שגיאה בטעינת הנתונים');
+      Object.assign(S, j);
+      $('#login').hidden = true;
+      $('#app').hidden = false;
+      $('#tabs').hidden = false;
+      render();
+      hideLoader();
+    } catch (e) {
+      await loaderMin;
+      showSetup('לא הצלחנו להתחבר לשרת. בדקו את החיבור לאינטרנט ונסו שוב.');
+    }
+  }
+
+  boot();
+})();

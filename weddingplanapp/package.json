@@ -1,0 +1,15 @@
+{
+  "name": "zohar-ziv-wedding",
+  "version": "1.0.0",
+  "private": true,
+  "description": "אתר תכנון החתונה של זהר וזיו – תקציב, השוואת ספקים וספירה לאחור",
+  "scripts": {
+    "dev": "node dev-server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
