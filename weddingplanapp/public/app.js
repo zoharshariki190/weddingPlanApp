@@ -3,8 +3,8 @@
   'use strict';
 
   // ---------- מצב ----------
-  const S = { settings: {}, budget: [], vendors: [] };
-  const ui = { vendorCat: null, vendorView: 'cards', vendorSort: 'price', showRejected: false };
+  const S = { settings: {}, budget: [], vendors: [], payments: [] };
+  const ui = { vendorCat: null, vendorView: 'cards', vendorSort: 'price' };
   try { Object.assign(ui, JSON.parse(localStorage.getItem('wed-ui') || '{}')); } catch {}
   const saveUi = () => { try { localStorage.setItem('wed-ui', JSON.stringify(ui)); } catch {} };
 
@@ -33,8 +33,19 @@
     const extra = (inc.extra || []).reduce((a, x) => a + (Number(x.amount) || 0), 0);
     const income = gifts + extra;
     const expenses = S.budget.reduce((a, it) => a + itemCost(it), 0);
-    const paid = S.budget.reduce((a, it) => a + (it.paid || 0), 0);
+    const paid = S.payments.reduce((a, p) => a + (p.amount || 0), 0);
     return { gifts, extra, income, expenses, paid, balance: income - expenses, toPay: expenses - paid, guests: inc.guests || 0 };
+  }
+  const paidFor = (id) => S.payments.filter((p) => p.budget_item_id === id).reduce((a, p) => a + (p.amount || 0), 0);
+  const itemName = (id) => { const b = S.budget.find((x) => x.id === id); return b ? b.name : null; };
+  const DEFAULT_PAYERS = ['זהר', 'זיו', 'הורים זהר', 'הורים זיו'];
+  const METHODS = ['העברה בנקאית', 'אשראי', 'מזומן', 'ביט', 'פייבוקס', 'צ׳ק'];
+  const payers = () => [...new Set([...DEFAULT_PAYERS, ...S.payments.map((p) => p.payer).filter(Boolean)])];
+  const fmtIso = (iso) => { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${+d}.${+m}.${y}`; };
+  function groupSum(list, key) {
+    const m = new Map();
+    for (const p of list) { const k = key(p) || 'לא צוין'; m.set(k, (m.get(k) || 0) + (p.amount || 0)); }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }
   function weddingDate() {
     const [y, m, d] = (S.settings.weddingDate || '2027-12-12').split('-').map(Number);
@@ -75,17 +86,16 @@
   const route = () => (location.hash.replace('#', '').split('/')[0] || 'home');
   window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
-  let clockTimer;
   function render() {
     const r = route();
     $$('#tabs a').forEach((a) => a.classList.toggle('active', a.dataset.route === r));
-    $('#brand-names').textContent = S.settings.coupleNames || 'זהר & זיו';
-    clearInterval(clockTimer);
+    $('#brand-names').textContent = S.settings.coupleNames || 'Zohar & Ziv';
     const v = $('#view');
     if (r === 'budget') v.innerHTML = viewBudget();
+    else if (r === 'payments') v.innerHTML = viewPayments();
     else if (r === 'vendors') v.innerHTML = viewVendors();
     else if (r === 'settings') v.innerHTML = viewSettings();
-    else { v.innerHTML = viewHome(); startClock(); }
+    else v.innerHTML = viewHome();
   }
 
   // ---------- בית ----------
@@ -94,7 +104,6 @@
     const d = daysLeft();
     const wd = weddingDate();
     const dayName = wd.toLocaleDateString('he-IL', { weekday: 'long' });
-    const weeks = Math.floor(d / 7);
     const months = monthsBetween(new Date(), wd);
 
     const cats = categories(S.budget).map((c) => ({ c, sum: S.budget.filter((b) => b.category === c).reduce((a, b) => a + itemCost(b), 0) }))
@@ -110,12 +119,12 @@
           <div>
             <div class="hero-label">${d > 0 ? 'נשארו עד החתונה' : d === 0 ? 'זה היום! 💍' : 'כבר נשואים ❤️'}</div>
             <div class="hero-days num">${nf.format(Math.abs(d))}<small>ימים</small></div>
-            <div class="hero-meta">${d > 0 ? `שזה ${months} · או ${nf.format(weeks)} שבועות` : ''}</div>
+            <div class="hero-meta">${d > 0 ? `שזה ${months}` : ''}</div>
           </div>
-          <div class="clock" id="clock" aria-label="שעון ספירה לאחור"></div>
+          <img class="hero-logo" src="/logo.png" alt="Zohar & Ziv · 12.12.2027">
         </div>
         <div class="hero-date">
-          <span class="pill">💍 ${esc(S.settings.coupleNames || 'זהר & זיו')}</span>
+          <span class="pill">💍 ${esc(S.settings.coupleNames || 'Zohar & Ziv')}</span>
           <span class="pill">📅 ${dayName}, ${fmtDate(wd)}</span>
         </div>
       </section>
@@ -128,9 +137,10 @@
         <div class="card stat"><div class="label">${t.balance >= 0 ? 'נשאר בכיס' : 'חסר לנו'}</div>
           <div class="value num ${t.balance >= 0 ? 'pos' : 'neg'}">${signed(t.balance)}</div>
           <div class="hint">הכנסות פחות הוצאות</div></div>
-        <div class="card stat"><div class="label">שולם עד עכשיו</div><div class="value num">${money(t.paid)}</div>
+        <a class="card stat stat-link" href="#payments"><div class="label">שולם עד עכשיו <span class="go">פירוט ←</span></div><div class="value num">${money(t.paid)}</div>
           <div class="progress" style="margin-top:8px"><i style="width:${paidPct}%"></i></div>
-          <div class="hint">נשאר לשלם ${money(t.toPay)}</div></div>
+          <div class="hint">${groupSum(S.payments, (p) => p.payer).slice(0, 3).map(([k, v]) => `${esc(k)} ${money(v)}`).join(' · ') || 'עוד לא נרשמו תשלומים'}</div>
+          <div class="hint">נשאר לשלם ${money(t.toPay)}</div></a>
       </div>
 
       <div class="grid two-col">
@@ -174,18 +184,6 @@
     if (anchor > b) { m--; anchor = new Date(a.getFullYear(), a.getMonth() + m, a.getDate()); }
     const days = Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())) / 864e5);
     return `${m} חודשים${days ? ` ו-${days} ימים` : ''}`;
-  }
-
-  function startClock() {
-    const el = $('#clock');
-    if (!el) return;
-    const tick = () => {
-      const ms = Math.max(0, weddingDate().getTime() + 19 * 3600e3 - Date.now()); // נניח חופה ב-19:00
-      const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60, s = Math.floor(ms / 1e3) % 60;
-      const p = (n) => String(n).padStart(2, '0');
-      el.innerHTML = `<div><b>${p(s)}</b><span>שניות</span></div><div><b>${p(m)}</b><span>דקות</span></div><div><b>${p(h)}</b><span>שעות</span></div>`;
-    };
-    tick(); clockTimer = setInterval(tick, 1000);
   }
 
   function donut(parts, total) {
@@ -232,7 +230,7 @@
         <div class="card"><div class="label">סך תקציב (הכנסות)</div><div class="value num">${money(t.income)}</div></div>
         <div class="card"><div class="label">סך הוצאות</div><div class="value num">${money(t.expenses)}</div></div>
         <div class="card"><div class="label">הפרש</div><div class="value num ${t.balance >= 0 ? 'pos' : 'neg'}">${signed(t.balance)}</div></div>
-        <div class="card"><div class="label">שולם / נשאר לשלם</div><div class="value num">${money(t.paid)} <span class="muted small">/ ${money(t.toPay)}</span></div></div>
+        <a class="card stat-link" href="#payments"><div class="label">שולם / נשאר לשלם <span class="go">פירוט ←</span></div><div class="value num">${money(t.paid)} <span class="muted small">/ ${money(t.toPay)}</span></div></a>
       </div>
 
       <div class="grid cats">
@@ -252,7 +250,7 @@
                   it.qty != null && it.unit_price != null ? `<span>${nf.format(it.qty)} × ${money(it.unit_price)}${it.note ? ' · ' + esc(it.note) : ''}</span>`
                   : it.note ? `<span>${esc(it.note)}</span>` : ''}</div>
                 <div class="amt">${it.amount == null && it.qty == null ? '<span class="muted">—</span>' : money(itemCost(it))}
-                  ${it.paid ? `<small>שולם ${money(it.paid)}</small>` : ''}</div>
+                  ${paidFor(it.id) ? `<small>שולם ${money(paidFor(it.id))}</small>` : ''}</div>
               </li>`).join('')}
             </ul>
             <div class="cat-foot"><button class="btn sm soft" data-act="add-item" data-cat="${esc(c)}">+ הוספה ל${esc(c)}</button>
@@ -274,8 +272,13 @@
         <label class="field"><span>כמות</span><input type="number" inputmode="decimal" name="qty" value="${it.qty ?? ''}"></label>
         <label class="field"><span>מחיר ליחידה (₪)</span><input type="number" inputmode="decimal" name="unit_price" value="${it.unit_price ?? ''}"></label>
       </div>
-      <label class="field"><span>כמה כבר שילמנו (₪)</span><input type="number" inputmode="decimal" name="paid" value="${it.paid || ''}"></label>
       <label class="field"><span>הערה</span><input type="text" name="note" value="${esc(it.note || '')}"></label>
+      ${it.id ? (() => {
+        const ps = S.payments.filter((p) => p.budget_item_id === it.id);
+        return `<div class="item-pays"><div class="ip-head"><b>תשלומים על הפריט</b><span class="num">${money(paidFor(it.id))} מתוך ${money(itemCost(it))}</span></div>
+          ${ps.map((p) => `<div class="ip-row"><span>${esc(p.payer || 'לא צוין')}${p.method ? ' · ' + esc(p.method) : ''}${p.paid_on ? ' · ' + fmtIso(p.paid_on) : ''}</span><b class="num">${money(p.amount)}</b></div>`).join('') || '<div class="muted small">עוד לא שולם כלום</div>'}
+          <button type="button" class="btn sm soft" data-act="add-payment" data-item="${it.id}">+ רישום תשלום</button></div>`;
+      })() : ''}
     `, {
       danger: it.id ? { label: 'מחיקה', fn: async () => { if (confirm(`למחוק את "${it.name}"?`)) { await api('budget.delete', { id: it.id }); return true; } } } : null,
       onOpen: (m) => {
@@ -286,10 +289,90 @@
       },
       submit: async (f, m) => {
         const calc = $('[data-mode="calc"]', m).classList.contains('on');
-        const item = { id: it.id, name: f.name, category: f.category, paid: f.paid, note: f.note,
+        const item = { id: it.id, name: f.name, category: f.category, note: f.note,
           qty: calc ? f.qty : null, unit_price: calc ? f.unit_price : null, amount: calc ? null : f.amount };
         await api('budget.upsert', { item });
         toast('נשמר ✓');
+      },
+    });
+  }
+
+  // ---------- תשלומים ----------
+  function bars(rows, total) {
+    return rows.map(([k, v]) => `<div class="bar-line"><div class="bl-top"><span>${esc(k)}</span><b class="num">${money(v)}</b></div>
+      <div class="progress"><i style="width:${total ? (v / total) * 100 : 0}%"></i></div></div>`).join('') || '<div class="muted small">אין עדיין נתונים</div>';
+  }
+  function viewPayments() {
+    const t = totals();
+    const list = S.payments;
+    const byItem = groupSum(list, (p) => itemName(p.budget_item_id) || 'לא משויך לפריט');
+    return `
+      <div class="page-title">
+        <div><h1>שולם עד עכשיו</h1><p>למה שילמנו, כמה, באיזה אופן ומי שילם</p></div>
+        <button class="btn" data-act="add-payment">+ תשלום</button>
+      </div>
+      <div class="summary-strip">
+        <div class="card"><div class="label">שולם עד עכשיו</div><div class="value num">${money(t.paid)}</div></div>
+        <div class="card"><div class="label">נשאר לשלם</div><div class="value num">${money(t.toPay)}</div></div>
+        <div class="card"><div class="label">אחוז ששולם מההוצאות</div><div class="value num">${t.expenses ? Math.round((t.paid / t.expenses) * 100) : 0}%</div>
+          <div class="progress" style="margin-top:6px"><i style="width:${t.expenses ? Math.min(100, (t.paid / t.expenses) * 100) : 0}%"></i></div></div>
+      </div>
+      <div class="grid pay-cols">
+        <div class="card"><h2>👛 מי שילם</h2>${bars(groupSum(list, (p) => p.payer), t.paid)}</div>
+        <div class="card"><h2>💳 באיזה אופן</h2>${bars(groupSum(list, (p) => p.method), t.paid)}</div>
+        <div class="card"><h2>🧾 על מה</h2>${bars(byItem, t.paid)}</div>
+      </div>
+      <div class="card" style="margin-top:16px;padding:0;overflow:hidden">
+        <h2 style="padding:18px 20px 0">כל התשלומים <span class="muted small">${list.length} תשלומים · לחצו לעריכה</span></h2>
+        ${list.length ? `<div class="pay-table" role="table">
+          <div class="pt-row pt-head" role="row"><span>תאריך</span><span>על מה</span><span>מי שילם</span><span>באיזה אופן</span><span>הערה</span><span class="pt-amt">סכום</span></div>
+          ${list.map((p) => {
+            const b = S.budget.find((x) => x.id === p.budget_item_id);
+            return `<div class="pt-row" role="row" data-act="edit-payment" data-id="${p.id}">
+              <span class="pt-date muted">${fmtIso(p.paid_on) || '—'}</span>
+              <span class="pt-what"><b>${b ? esc(b.name) : '<span class="muted">לא משויך</span>'}</b>${b ? `<small class="muted"> · ${catIcon(b.category)} ${esc(b.category)}</small>` : ''}</span>
+              <span class="pt-who">${p.payer ? `<span class="chip info">${esc(p.payer)}</span>` : '<span class="muted">—</span>'}</span>
+              <span class="pt-how">${esc(p.method) || '<span class="muted">—</span>'}</span>
+              <span class="pt-note muted">${esc(p.note)}</span>
+              <span class="pt-amt num">${money(p.amount)}</span>
+            </div>`;
+          }).join('')}</div>`
+        : `<div class="empty"><div class="big">💳</div>עוד לא נרשמו תשלומים<br><br><button class="btn" data-act="add-payment">+ תשלום ראשון</button></div>`}
+      </div>`;
+  }
+
+  function paymentModal(p = {}) {
+    const cats = categories(S.budget);
+    const opts = cats.map((c) => `<optgroup label="${esc(c)}">${S.budget.filter((b) => b.category === c).map((b) =>
+      `<option value="${b.id}" ${p.budget_item_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</optgroup>`).join('');
+    const today = new Date(); const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    openModal(p.id ? 'עריכת תשלום' : 'תשלום חדש', `
+      <label class="field"><span>על מה שילמנו?</span><select name="budget_item_id"><option value="">לא משויך לפריט</option>${opts}</select></label>
+      <div class="row2">
+        <label class="field"><span>כמה (₪)</span><input type="number" inputmode="decimal" name="amount" value="${p.amount ?? ''}" required></label>
+        <label class="field"><span>מתי</span><input type="date" name="paid_on" value="${p.id ? esc(p.paid_on || '') : iso}"></label>
+      </div>
+      <label class="field"><span>מי שילם</span><input type="text" name="payer" list="dl-payers" value="${esc(p.payer || '')}">
+        <datalist id="dl-payers">${payers().map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <div class="quick" data-for="payer">${payers().map((x) => `<button type="button" class="${p.payer === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>
+      <label class="field"><span>באיזה אופן</span><input type="text" name="method" list="dl-methods" value="${esc(p.method || '')}">
+        <datalist id="dl-methods">${METHODS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <div class="quick" data-for="method">${METHODS.map((x) => `<button type="button" class="${p.method === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>
+      <label class="field"><span>הערה</span><input type="text" name="note" value="${esc(p.note || '')}" placeholder="למשל: מקדמה, תשלום שני מתוך שלושה"></label>
+    `, {
+      danger: p.id ? { label: 'מחיקה', fn: async () => { if (confirm('למחוק את התשלום?')) { await api('payment.delete', { id: p.id }); return true; } } } : null,
+      onOpen: (m) => {
+        $$('.quick', m).forEach((q) => {
+          const input = $(`[name=${q.dataset.for}]`, m);
+          $$('button', q).forEach((b) => (b.onclick = () => {
+            input.value = b.textContent; $$('button', q).forEach((x) => x.classList.toggle('on', x === b));
+          }));
+          input.addEventListener('input', () => $$('button', q).forEach((x) => x.classList.toggle('on', x.textContent === input.value)));
+        });
+      },
+      submit: async (f) => {
+        await api('payment.upsert', { item: { ...f, id: p.id } });
+        toast('התשלום נשמר ✓');
       },
     });
   }
@@ -299,15 +382,14 @@
     const cats = categories(S.vendors);
     if (!ui.vendorCat || !cats.includes(ui.vendorCat)) ui.vendorCat = cats[0] || null;
     const cat = ui.vendorCat;
-    let list = S.vendors.filter((v) => v.category === cat);
-    const rejectedCount = list.filter((v) => v.status === 'rejected').length;
-    if (!ui.showRejected) list = list.filter((v) => v.status !== 'rejected');
+    const list = S.vendors.filter((v) => v.category === cat);
+    const RANK = { chosen: 0, considering: 1, rejected: 2 };
     const sorters = {
       price: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity),
       rating: (a, b) => (b.rating || 0) - (a.rating || 0),
       name: (a, b) => a.name.localeCompare(b.name, 'he'),
     };
-    list.sort((a, b) => (a.status === 'chosen' ? -1 : 0) - (b.status === 'chosen' ? -1 : 0) || sorters[ui.vendorSort](a, b));
+    list.sort((a, b) => RANK[a.status] - RANK[b.status] || sorters[ui.vendorSort](a, b));
     const priced = list.filter((v) => v.price != null && v.status !== 'rejected');
     const minPrice = priced.length ? Math.min(...priced.map((v) => v.price)) : null;
     const ref = list.map(linkedItem).find(Boolean) || (cat && linkedItem({ category: cat }));
@@ -335,7 +417,6 @@
             <option value="name" ${ui.vendorSort === 'name' ? 'selected' : ''}>שם</option>
           </select></label>
         <span class="spacer"></span>
-        ${rejectedCount ? `<label class="check"><input type="checkbox" data-act="vrej" ${ui.showRejected ? 'checked' : ''}> הצגת פסולים (${rejectedCount})</label>` : ''}
         <button class="icon-btn" data-act="rename-vcat" data-cat="${esc(cat)}" title="שינוי שם הקטגוריה">✎ שינוי שם</button>
       </div>
       ${ref ? `<div class="budget-ref">💰 <span>בתקציב: <b>${esc(ref.name)}</b> (${esc(ref.category)})</span> <b class="num">${money(itemCost(ref))}</b>
@@ -372,12 +453,12 @@
       ${v.location || v.phone || v.deposit ? `<div class="meta">${v.location ? `<span>📍 ${esc(v.location)}</span>` : ''}${v.phone ? `<a href="tel:${esc(v.phone)}">📞 ${esc(v.phone)}</a>` : ''}${v.deposit ? `<span>💳 מקדמה ${money(v.deposit)}</span>` : ''}</div>` : ''}
       ${inc.length ? `<ul class="incl">${inc.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${v.notes ? `<div class="notes ${v.notes.length > 160 ? 'clamp' : ''}">${esc(v.notes)}</div>${v.notes.length > 160 ? '<button class="more" data-act="more">קראו עוד</button>' : ''}` : ''}
-      <div class="vactions">
+      ${v.status === 'rejected' ? `<div class="vactions"><button class="btn sm restore" data-act="status" data-s="considering" data-id="${v.id}">↩ שחזור</button>
+        <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button></div>` : `<div class="vactions">
         ${v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו! 💍</button>` : `<button class="btn sm soft" data-act="status" data-s="considering" data-id="${v.id}">ביטול בחירה</button>`}
         <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>
-        ${v.status === 'rejected' ? `<button class="btn sm soft" data-act="status" data-s="considering" data-id="${v.id}">החזרה</button>`
-          : v.status !== 'chosen' ? `<button class="btn sm danger" data-act="status" data-s="rejected" data-id="${v.id}">פסילה</button>` : ''}
-      </div>
+        ${v.status !== 'chosen' ? `<button class="btn sm danger" data-act="status" data-s="rejected" data-id="${v.id}">פסילה</button>` : ''}
+      </div>`}
     </div>`;
   }
 
@@ -391,12 +472,13 @@
       ['מיקום', (v) => esc(v.location) || '—'],
       ['מקדמה', (v) => (v.deposit ? money(v.deposit) : '—')],
       ['הערות', (v) => `<div class="pre">${esc(v.notes) || '—'}</div>`],
-      ['', (v) => v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו!</button> <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`
+      ['', (v) => v.status === 'rejected' ? `<button class="btn sm restore" data-act="status" data-s="considering" data-id="${v.id}">↩ שחזור</button>`
+        : v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו!</button> <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`
         : `<button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`],
     ];
-    return `<div class="cmp-wrap"><table class="cmp"><thead><tr><th></th>${list.map((v) => `<th>${esc(v.name)}</th>`).join('')}</tr></thead>
+    return `<div class="cmp-wrap"><table class="cmp"><thead><tr><th></th>${list.map((v) => `<th class="${v.status === 'rejected' ? 'col-rej' : ''}">${esc(v.name)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map(([label, f, best]) => `<tr><th>${label}</th>${list.map((v) =>
-        `<td class="${best && best(v) ? 'best' : ''} ${v.status === 'chosen' ? 'col-chosen' : ''}">${f(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+        `<td class="${best && best(v) ? 'best' : ''} ${v.status === 'chosen' ? 'col-chosen' : ''} ${v.status === 'rejected' ? 'col-rej' : ''}">${f(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
   function vendorModal(v = {}) {
@@ -465,7 +547,7 @@
         <div class="card">
           <h2>ייצוא</h2>
           <p class="muted" style="margin-top:0">קבצי CSV שנפתחים באקסל.</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="export-budget">⬇ תקציב</button><button class="btn ghost" data-act="export-vendors">⬇ ספקים</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="export-budget">⬇ תקציב</button><button class="btn ghost" data-act="export-vendors">⬇ ספקים</button><button class="btn ghost" data-act="export-payments">⬇ תשלומים</button></div>
         </div>
         <div class="card">
           <h2>חשבון</h2>
@@ -566,18 +648,22 @@
         if (confirm(`למחוק את "${x.name}"?`)) { inc.extra.splice(Number(el.dataset.i), 1); saveSettings({ income: inc }, true); }
         break;
       }
+      case 'add-payment': paymentModal(el.dataset.item ? { budget_item_id: Number(el.dataset.item) } : {}); break;
+      case 'edit-payment': paymentModal(S.payments.find((p) => p.id === id)); break;
       case 'vcat': ui.vendorCat = el.dataset.cat; saveUi(); render(); break;
       case 'vview': ui.vendorView = el.dataset.v; saveUi(); render(); break;
       case 'add-vendor': vendorModal(el.dataset.newcat ? { category: '' } : {}); break;
       case 'edit-vendor': vendorModal(vendor()); break;
       case 'choose': chooseModal(vendor()); break;
-      case 'status': await api('vendor.status', { id, status: el.dataset.s }); break;
+      case 'status': await api('vendor.status', { id, status: el.dataset.s }); toast(el.dataset.s === 'rejected' ? 'הספק נפסל וירד לסוף הרשימה' : 'הספק שוחזר ✓'); break;
       case 'rate': { const v = vendor(); const n = Number(el.dataset.n); await api('vendor.upsert', { item: { ...v, rating: v.rating === n ? 0 : n } }); break; }
       case 'more': { const n = el.previousElementSibling; n.classList.toggle('clamp'); el.textContent = n.classList.contains('clamp') ? 'קראו עוד' : 'פחות'; break; }
       case 'export-budget': download('תקציב.csv', csv([['קטגוריה', 'פריט', 'כמות', 'מחיר ליחידה', 'סכום', 'שולם', 'הערה'],
         ...S.budget.map((b) => [b.category, b.name, b.qty ?? '', b.unit_price ?? '', itemCost(b), b.paid || 0, b.note])])); break;
       case 'export-vendors': download('ספקים.csv', csv([['קטגוריה', 'שם', 'מחיר', 'מחיר כפי שנאמר', 'סטטוס', 'דירוג', 'מיקום', 'טלפון', 'מקדמה', 'מה כלול', 'הערות'],
         ...S.vendors.map((v) => [v.category, v.name, v.price ?? '', v.price_text, STATUS_TXT[v.status], v.rating, v.location, v.phone, v.deposit, v.includes, v.notes])])); break;
+      case 'export-payments': download('תשלומים.csv', csv([['תאריך', 'על מה', 'קטגוריה', 'סכום', 'מי שילם', 'אופן תשלום', 'הערה'],
+        ...S.payments.map((p) => { const b = S.budget.find((x) => x.id === p.budget_item_id); return [fmtIso(p.paid_on), b ? b.name : '', b ? b.category : '', p.amount, p.payer, p.method, p.note]; })])); break;
       case 'logout': await fetch('/api/login', { method: 'DELETE' }); location.reload(); break;
     }
   });
@@ -585,7 +671,6 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.dataset.act === 'vsort') { ui.vendorSort = t.value; saveUi(); render(); }
-    if (t.dataset.act === 'vrej') { ui.showRejected = t.checked; saveUi(); render(); }
     if (t.dataset.inc) { const inc = S.settings.income; inc[t.dataset.inc] = Number(t.value) || 0; saveSettings({ income: inc }, true); }
     if (t.dataset.extra) { const inc = S.settings.income; inc.extra[Number(t.dataset.extra)].amount = Number(t.value) || 0; saveSettings({ income: inc }, true); }
     if (t.dataset.set) saveSettings({ [t.dataset.set]: t.value });
@@ -598,9 +683,7 @@
     const l = $('#login'); l.hidden = false;
     const d = daysLeft();
     l.innerHTML = `<div class="card login-card">
-      <img src="/icon.svg" alt="">
-      <h1>${esc(S.settings.coupleNames || 'זהר & זיו')}</h1>
-      <div class="muted">מתחתנים · 12.12.2027</div>
+      <img src="/logo.png" alt="Zohar & Ziv · 12.12.2027" class="login-logo">
       <div class="login-days"><b class="num">${nf.format(Math.max(0, d))}</b>ימים לחתונה 💍</div>
       <form><input type="password" name="password" placeholder="סיסמה" autocomplete="current-password" required>
         <button class="btn" type="submit">כניסה</button><div class="err"></div></form></div>`;

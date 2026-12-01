@@ -1,6 +1,6 @@
 // חיבור למסד הנתונים של Vercel (Postgres דרך Neon) + יצירת טבלאות ונתוני פתיחה מהאקסל
 const { Pool } = require('pg');
-const { SEED_SETTINGS, SEED_BUDGET, SEED_VENDORS } = require('./seed');
+const { SEED_SETTINGS, SEED_BUDGET, SEED_VENDORS, SEED_PAYMENTS } = require('./seed');
 
 const connectionString =
   process.env.DATABASE_URL ||
@@ -67,6 +67,16 @@ function ensureSchema() {
         sort INT NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+      await q(`CREATE TABLE IF NOT EXISTS payments (
+        id SERIAL PRIMARY KEY,
+        budget_item_id INT,
+        amount NUMERIC NOT NULL DEFAULT 0,
+        payer TEXT NOT NULL DEFAULT '',
+        method TEXT NOT NULL DEFAULT '',
+        paid_on DATE,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
 
       // נתוני פתיחה – רק בפעם הראשונה (כשהכול ריק)
       const s = await q('SELECT 1 FROM settings WHERE id = 1');
@@ -99,6 +109,21 @@ function ensureSchema() {
                it.notes ?? '', it.status ?? 'considering', it.deposit ?? 0, budgetId, i++]
             );
           }
+        }
+        const p = await q('SELECT COUNT(*)::int AS n FROM payments');
+        if (p.rows[0].n === 0) {
+          for (const it of SEED_PAYMENTS) {
+            const r = it.item ? await q('SELECT id FROM budget_items WHERE name = $1 LIMIT 1', [it.item]) : { rows: [] };
+            await q('INSERT INTO payments (budget_item_id, amount, payer, method, note) VALUES ($1,$2,$3,$4,$5)',
+              [r.rows[0]?.id ?? null, it.amount, it.payer || '', it.method || '', it.note || '']);
+          }
+        }
+      } else {
+        // שדרוג: סכומי "שולם" ישנים בשורות התקציב הופכים לתשלומים מפורטים
+        const old = await q('SELECT id, paid FROM budget_items WHERE paid > 0');
+        for (const r of old.rows) {
+          await q(`INSERT INTO payments (budget_item_id, amount, note) VALUES ($1,$2,'הועבר מהגרסה הקודמת')`, [r.id, r.paid]);
+          await q('UPDATE budget_items SET paid = 0 WHERE id = $1', [r.id]);
         }
       }
     })().catch((e) => { ready = null; throw e; });

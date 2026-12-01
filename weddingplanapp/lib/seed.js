@@ -2,7 +2,7 @@
 
 const SEED_SETTINGS = {
   weddingDate: '2027-12-12',
-  coupleNames: 'זהר & זיו',
+  coupleNames: 'Zohar & Ziv',
   income: {
     guests: 225,
     avgGift: 365,
@@ -43,7 +43,7 @@ const SEED_BUDGET = [
   B('טיפוח', 'טיפול פנים', { amount: 800 }),
   B('טיפוח', "ג'ל", { amount: 350 }),
   B('טיפוח', 'שיזוף', { amount: 600 }),
-  B('טיפוח', 'איפור שיער', { amount: 3500, paid: 700, note: 'ענבל – שולמה מקדמה 700 ₪' }),
+  B('טיפוח', 'איפור שיער', { amount: 3500, note: 'ענבל' }),
 
   B('דת', 'רב', { amount: 1500 }),
   B('דת', 'אגרת נישואים', { amount: 500 }),
@@ -127,4 +127,11 @@ const SEED_VENDORS = [
     includes: 'רק סטילס, אין וידאו, ושלושה אלבומים.' }),
 ];
 
-module.exports = { SEED_SETTINGS, SEED_BUDGET, SEED_VENDORS };
+// גליון "מי שילם למה וכמה"
+const SEED_PAYMENTS = [
+  { item: 'מנה לפי מינימום', amount: 5000, payer: 'הורים זהר', note: 'מקדמה לאולם' },
+  { item: null, amount: 5000, payer: 'הורים זיו', note: '' },
+  { item: 'איפור שיער', amount: 700, payer: 'זהר', note: 'מקדמה איפור שיער (ענבל)' },
+];
+
+module.exports = { SEED_SETTINGS, SEED_BUDGET, SEED_VENDORS, SEED_PAYMENTS };

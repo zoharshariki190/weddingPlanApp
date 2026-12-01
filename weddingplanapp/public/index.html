@@ -3,111 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>זהר & זיו · מתחתנים</title>
+  <title>Zohar & Ziv · 12.12.2027</title>
   <meta name="description" content="תכנון החתונה של זהר וזיו – תקציב, ספקים וספירה לאחור ל-12.12.2027">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#B5121B">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="זהר & זיו">
+  <meta name="apple-mobile-web-app-title" content="Zohar & Ziv">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700;800&family=Cinzel:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="/couple.webp">
+  <link rel="preload" as="image" href="/couple-edge.webp">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
-<!-- מסך פתיחה: החתן מרים את הכלה ומסובב אותה -->
+<!-- מסך פתיחה: החתן והכלה מסתובבים בריקוד (גזרה תלת-ממדית) -->
 <div id="loader" aria-label="טוען">
   <div class="ld-stage">
-    <div class="ld-spin">
-      <svg class="ld-couple" viewBox="0 0 240 300" role="img" aria-label="חתן מרים את הכלה ומסובב אותה">
-        <!-- חתן -->
-        <g id="groom">
-          <path d="M127 188 L123 266 L136 266 L140 202 L144 266 L157 266 L153 188 Z" fill="#2B1B1E"/>
-          <ellipse cx="128" cy="267" rx="9" ry="4" fill="#160D0F"/>
-          <ellipse cx="152" cy="267" rx="9" ry="4" fill="#160D0F"/>
-          <!-- יד רחוקה (מאחורי הכלה) -->
-          <path fill="none" stroke="#2B1B1E" stroke-width="9" stroke-linecap="round" d="M151 131 Q152 160 124 174">
-            <animate attributeName="d" begin="0.75s" dur="0.65s" fill="freeze" calcMode="spline" keySplines=".4 0 .2 1"
-              values="M151 131 Q152 160 124 174; M151 131 Q158 118 126 122"/>
-            <animate attributeName="d" begin="3.15s" dur="0.5s" fill="freeze" calcMode="spline" keySplines=".4 0 .2 1"
-              values="M151 131 Q158 118 126 122; M151 131 Q152 160 124 174"/>
-          </path>
-          <path d="M123 124 Q140 112 157 124 L159 194 L121 194 Z" fill="#2B1B1E"/>
-          <path d="M134 119 L140 142 L146 119 Z" fill="#fff"/>
-          <path d="M133 122 L140 126 L147 122 L147 130 L140 126 L133 130 Z" fill="#D7192A"/>
-          <rect x="135" y="106" width="10" height="12" rx="3" fill="#E9B894"/>
-          <circle cx="140" cy="97" r="15" fill="#F2C6A3"/>
-          <path d="M125 95 Q126 78 141 79 Q156 79 155 95 Q150 86 140 88 Q131 87 125 95 Z" fill="#2B1B1E"/>
-        </g>
-
-        <!-- כלה -->
-        <g id="bride">
-          <animateTransform attributeName="transform" type="translate" begin="0.75s" dur="0.65s" fill="freeze"
-            calcMode="spline" keySplines=".4 0 .2 1" values="0 0; 8 -50"/>
-          <animateTransform attributeName="transform" type="translate" begin="3.15s" dur="0.5s" fill="freeze"
-            calcMode="spline" keySplines=".4 0 .2 1" values="8 -50; 0 0"/>
-          <!-- רגליים (מציצות כשהיא באוויר) -->
-          <g opacity="0" stroke="#F2C6A3" stroke-width="5" stroke-linecap="round">
-            <animate attributeName="opacity" begin="0.95s" dur="0.2s" fill="freeze" values="0;1"/>
-            <animate attributeName="opacity" begin="3.3s" dur="0.2s" fill="freeze" values="1;0"/>
-            <path d="M98 258 L92 280"/><path d="M114 258 L122 278"/>
-            <path d="M88 282 l7 0" stroke="#D7192A" stroke-width="5"/><path d="M120 280 l7 -1" stroke="#D7192A" stroke-width="5"/>
-          </g>
-          <!-- הינומה -->
-          <path d="M99 108 Q66 150 70 214 Q82 178 104 118 Z" fill="#FFFFFF" fill-opacity=".8" stroke="#F1D3D6" stroke-width="1.5">
-            <animate attributeName="d" begin="1.4s" dur="1.7s" fill="freeze"
-              values="M99 108 Q66 150 70 214 Q82 178 104 118 Z; M99 108 Q48 128 34 176 Q70 160 104 118 Z; M99 108 Q48 128 34 176 Q70 160 104 118 Z; M99 108 Q66 150 70 214 Q82 178 104 118 Z" keyTimes="0;.2;.8;1"/>
-          </path>
-          <!-- חצאית שמתנפנפת בסיבוב -->
-          <g transform="translate(106 176)">
-            <g>
-              <animateTransform attributeName="transform" type="scale" begin="1.4s" dur="1.7s" fill="freeze"
-                values="1 1; 1.32 0.94; 1.32 0.94; 1 1" keyTimes="0;.2;.8;1"/>
-              <g transform="translate(-106 -176)">
-                <path d="M96 176 Q80 228 62 266 Q84 276 106 272 Q128 276 150 266 Q132 228 116 176 Z" fill="#FFFFFF" stroke="#EBC4C9" stroke-width="2"/>
-                <path d="M106 180 Q102 226 92 268 M106 180 Q112 226 122 270" fill="none" stroke="#F3DCDF" stroke-width="1.5"/>
-              </g>
-            </g>
-          </g>
-          <path d="M97 142 Q106 135 115 142 L118 178 L94 178 Z" fill="#FFFFFF" stroke="#EBC4C9" stroke-width="2"/>
-          <rect x="94" y="172" width="24" height="7" rx="3" fill="#D7192A"/>
-          <rect x="102" y="128" width="8" height="10" rx="3" fill="#E9B894"/>
-          <!-- ידיים על הכתפיים של החתן -->
-          <path fill="none" stroke="#F2C6A3" stroke-width="6" stroke-linecap="round" d="M112 146 Q122 132 130 128">
-            <animate attributeName="d" begin="0.75s" dur="0.65s" fill="freeze" values="M112 146 Q122 132 130 128; M112 146 Q124 162 126 176"/>
-            <animate attributeName="d" begin="3.15s" dur="0.5s" fill="freeze" values="M112 146 Q124 162 126 176; M112 146 Q122 132 130 128"/>
-          </path>
-          <circle cx="106" cy="118" r="13" fill="#F2C6A3"/>
-          <path d="M93 118 Q92 102 106 102 Q120 102 119 116 Q112 108 100 110 Q95 113 93 118 Z" fill="#6B3A2A"/>
-          <circle cx="97" cy="104" r="7" fill="#6B3A2A"/>
-          <circle cx="101" cy="101" r="3" fill="#D7192A"/>
-        </g>
-
-        <!-- יד קרובה של החתן (מחזיקה במותניים) -->
-        <path fill="none" stroke="#2B1B1E" stroke-width="9" stroke-linecap="round" d="M128 130 Q112 152 114 174">
-          <animate attributeName="d" begin="0.75s" dur="0.65s" fill="freeze" calcMode="spline" keySplines=".4 0 .2 1"
-            values="M128 130 Q112 152 114 174; M128 130 Q108 138 120 124"/>
-          <animate attributeName="d" begin="3.15s" dur="0.5s" fill="freeze" calcMode="spline" keySplines=".4 0 .2 1"
-            values="M128 130 Q108 138 120 124; M128 130 Q112 152 114 174"/>
-        </path>
-      </svg>
+    <div class="ld-floor"></div>
+    <div class="ld-dance">
+      <div class="ld-body">
+          <img class="ld-face ld-back" src="/couple.webp" alt="">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-1px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-2px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-3px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-4px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-5px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-6px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-7px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-8px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-9px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-10px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-11px">
+          <img class="ld-edge" src="/couple-edge.webp" alt="" style="--z:-12px">
+          <img class="ld-face ld-front" src="/couple.webp" alt="חתן מרים את הכלה ומסתובבים בריקוד">
+      </div>
     </div>
-    <div class="ld-shadow"></div>
+    <div class="ld-fade"></div>
     <svg class="ld-hearts" viewBox="0 0 240 300" aria-hidden="true">
-      <path class="h h1" d="M60 120 c-6-10-20-4-14 6 l14 12 l14-12 c6-10-8-16-14-6z"/>
-      <path class="h h2" d="M184 100 c-4-7-14-3-10 4 l10 8 l10-8 c4-7-6-11-10-4z"/>
-      <path class="h h3" d="M40 190 c-4-7-14-3-10 4 l10 8 l10-8 c4-7-6-11-10-4z"/>
-      <path class="h h4" d="M200 170 c-6-10-20-4-14 6 l14 12 l14-12 c6-10-8-16-14-6z"/>
-      <path class="h h5" d="M120 40 c-4-7-14-3-10 4 l10 8 l10-8 c4-7-6-11-10-4z"/>
+      <path class="h h1" d="M40 120 c-6-10-20-4-14 6 l14 12 l14-12 c6-10-8-16-14-6z"/>
+      <path class="h h2" d="M200 90 c-4-7-14-3-10 4 l10 8 l10-8 c4-7-6-11-10-4z"/>
+      <path class="h h3" d="M24 200 c-4-7-14-3-10 4 l10 8 l10-8 c4-7-6-11-10-4z"/>
+      <path class="h h4" d="M214 180 c-6-10-20-4-14 6 l14 12 l14-12 c6-10-8-16-14-6z"/>
+      <path class="h h5" d="M120 14 c-4-7-14-3-10 4 l10 8 l10-8 c4-7-6-11-10-4z"/>
     </svg>
   </div>
-  <div class="ld-names">זהר <span>&</span> זיו</div>
+  <div class="ld-names">Zohar <span>&amp;</span> Ziv</div>
   <div class="ld-sub" id="ld-sub">12.12.2027</div>
 </div>
 <script>
@@ -125,13 +71,14 @@
 <div id="app" hidden>
   <header class="topbar">
     <a href="#home" class="brand">
-      <img src="/icon.svg" alt="" width="36" height="36">
-      <span class="brand-names" id="brand-names">זהר & זיו</span>
+      <img src="/logo.png" alt="" width="46" height="46" class="brand-logo">
+      <span class="brand-names" id="brand-names">Zohar &amp; Ziv</span>
     </a>
     <nav class="tabs" id="tabs">
       <a href="#home" data-route="home"><span class="ti">🏠</span>בית</a>
       <a href="#budget" data-route="budget"><span class="ti">💰</span>תקציב</a>
       <a href="#vendors" data-route="vendors"><span class="ti">🤝</span>ספקים</a>
+      <a href="#payments" data-route="payments"><span class="ti">💳</span>תשלומים</a>
       <a href="#settings" data-route="settings"><span class="ti">⚙️</span>הגדרות</a>
     </nav>
   </header>

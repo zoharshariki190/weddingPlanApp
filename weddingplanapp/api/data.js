@@ -7,17 +7,19 @@ const str = (v, max = 5000) => String(v ?? '').slice(0, max);
 const STATUSES = ['considering', 'chosen', 'rejected'];
 
 async function state() {
-  const [s, b, v] = await Promise.all([
+  const [s, b, v, p] = await Promise.all([
     q('SELECT data FROM settings WHERE id = 1'),
     q('SELECT * FROM budget_items ORDER BY sort, id'),
     q('SELECT * FROM vendors ORDER BY sort, id'),
+    q(`SELECT id, budget_item_id, amount, payer, method, note, to_char(paid_on, 'YYYY-MM-DD') AS paid_on, created_at
+       FROM payments ORDER BY paid_on DESC NULLS LAST, id DESC`),
   ]);
   const fix = (r) => {
     const o = { ...r };
     for (const k of ['qty', 'unit_price', 'amount', 'paid', 'price', 'deposit']) if (k in o && o[k] !== null) o[k] = Number(o[k]);
     return o;
   };
-  return { settings: s.rows[0]?.data || {}, budget: b.rows.map(fix), vendors: v.rows.map(fix) };
+  return { settings: s.rows[0]?.data || {}, budget: b.rows.map(fix), vendors: v.rows.map(fix), payments: p.rows.map(fix) };
 }
 
 async function nextSort(table) {
@@ -33,7 +35,7 @@ const ops = {
 
   async 'budget.upsert'({ item }) {
     const vals = [str(item.category, 100) || 'כללי', str(item.name, 200) || 'פריט חדש', num(item.qty), num(item.unit_price),
-      num(item.amount), num(item.paid) || 0, str(item.note, 2000)];
+      num(item.amount), 0, str(item.note, 2000)];
     if (item.id) {
       await q(`UPDATE budget_items SET category=$1, name=$2, qty=$3, unit_price=$4, amount=$5, paid=$6, note=$7 WHERE id=$8`,
         [...vals, item.id]);
@@ -44,6 +46,7 @@ const ops = {
   },
   async 'budget.delete'({ id }) {
     await q('UPDATE vendors SET budget_item_id = NULL WHERE budget_item_id = $1', [id]);
+    await q('UPDATE payments SET budget_item_id = NULL WHERE budget_item_id = $1', [id]);
     await q('DELETE FROM budget_items WHERE id = $1', [id]);
   },
   async 'budget.renameCategory'({ from, to }) {
@@ -78,10 +81,30 @@ const ops = {
     await q(`UPDATE vendors SET status = 'considering' WHERE category = $1 AND status = 'chosen' AND id <> $2`, [v.category, id]);
     await q(`UPDATE vendors SET status = 'chosen', budget_item_id = $2 WHERE id = $1`, [id, num(budgetItemId)]);
     if (updateBudget && budgetItemId && v.price !== null) {
-      await q(`UPDATE budget_items SET amount = $2, qty = NULL, unit_price = NULL,
-               paid = GREATEST(paid, $3), note = $4 WHERE id = $1`,
-        [budgetItemId, v.price, Number(v.deposit) || 0, `נבחר: ${v.name}`]);
+      await q(`UPDATE budget_items SET amount = $2, qty = NULL, unit_price = NULL, note = $3 WHERE id = $1`,
+        [budgetItemId, v.price, `נבחר: ${v.name}`]);
     }
+    // מקדמה שנרשמה אצל הספק נכנסת לתשלומים (אם עוד אין תשלום על השורה הזו)
+    if (budgetItemId && Number(v.deposit) > 0) {
+      const has = await q('SELECT 1 FROM payments WHERE budget_item_id = $1 LIMIT 1', [budgetItemId]);
+      if (has.rowCount === 0) {
+        await q('INSERT INTO payments (budget_item_id, amount, note) VALUES ($1,$2,$3)', [budgetItemId, v.deposit, `מקדמה – ${v.name}`]);
+      }
+    }
+  },
+  async 'payment.upsert'({ item }) {
+    const amount = num(item.amount);
+    if (!amount) throw new Error('צריך סכום');
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(item.paid_on || '') ? item.paid_on : null;
+    const vals = [num(item.budget_item_id), amount, str(item.payer, 100), str(item.method, 100), date, str(item.note, 1000)];
+    if (item.id) {
+      await q('UPDATE payments SET budget_item_id=$1, amount=$2, payer=$3, method=$4, paid_on=$5, note=$6 WHERE id=$7', [...vals, item.id]);
+    } else {
+      await q('INSERT INTO payments (budget_item_id, amount, payer, method, paid_on, note) VALUES ($1,$2,$3,$4,$5,$6)', vals);
+    }
+  },
+  async 'payment.delete'({ id }) {
+    await q('DELETE FROM payments WHERE id = $1', [id]);
   },
   async 'vendor.renameCategory'({ from, to }) {
     await q('UPDATE vendors SET category = $2 WHERE category = $1', [str(from, 100), str(to, 100)]);
