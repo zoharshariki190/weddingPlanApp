@@ -77,6 +77,9 @@ function ensureSchema() {
         note TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+      // "על מה שילמנו" – טקסט חופשי (נוסף אחרי הגרסה הראשונה)
+      await q(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`);
+      await q(`UPDATE payments SET description = note, note = '' WHERE description = '' AND note <> ''`);
 
       // נתוני פתיחה – רק בפעם הראשונה (כשהכול ריק)
       const s = await q('SELECT 1 FROM settings WHERE id = 1');
@@ -114,15 +117,16 @@ function ensureSchema() {
         if (p.rows[0].n === 0) {
           for (const it of SEED_PAYMENTS) {
             const r = it.item ? await q('SELECT id FROM budget_items WHERE name = $1 LIMIT 1', [it.item]) : { rows: [] };
-            await q('INSERT INTO payments (budget_item_id, amount, payer, method, note) VALUES ($1,$2,$3,$4,$5)',
-              [r.rows[0]?.id ?? null, it.amount, it.payer || '', it.method || '', it.note || '']);
+            await q('INSERT INTO payments (budget_item_id, amount, payer, method, description) VALUES ($1,$2,$3,$4,$5)',
+              [r.rows[0]?.id ?? null, it.amount, it.payer || '', it.method || '', it.description || '']);
           }
         }
       } else {
         // שדרוג: סכומי "שולם" ישנים בשורות התקציב הופכים לתשלומים מפורטים
         const old = await q('SELECT id, paid FROM budget_items WHERE paid > 0');
         for (const r of old.rows) {
-          await q(`INSERT INTO payments (budget_item_id, amount, note) VALUES ($1,$2,'הועבר מהגרסה הקודמת')`, [r.id, r.paid]);
+          await q(`INSERT INTO payments (budget_item_id, amount, description)
+                   VALUES ($1, $2, (SELECT name FROM budget_items WHERE id = $1))`, [r.id, r.paid]);
           await q('UPDATE budget_items SET paid = 0 WHERE id = $1', [r.id]);
         }
       }

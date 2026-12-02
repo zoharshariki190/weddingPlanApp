@@ -276,7 +276,7 @@
       ${it.id ? (() => {
         const ps = S.payments.filter((p) => p.budget_item_id === it.id);
         return `<div class="item-pays"><div class="ip-head"><b>תשלומים על הפריט</b><span class="num">${money(paidFor(it.id))} מתוך ${money(itemCost(it))}</span></div>
-          ${ps.map((p) => `<div class="ip-row"><span>${esc(p.payer || 'לא צוין')}${p.method ? ' · ' + esc(p.method) : ''}${p.paid_on ? ' · ' + fmtIso(p.paid_on) : ''}</span><b class="num">${money(p.amount)}</b></div>`).join('') || '<div class="muted small">עוד לא שולם כלום</div>'}
+          ${ps.map((p) => `<div class="ip-row"><span>${p.description ? esc(p.description) + ' · ' : ''}${esc(p.payer || 'לא צוין')}${p.method ? ' · ' + esc(p.method) : ''}${p.paid_on ? ' · ' + fmtIso(p.paid_on) : ''}</span><b class="num">${money(p.amount)}</b></div>`).join('') || '<div class="muted small">עוד לא שולם כלום</div>'}
           <button type="button" class="btn sm soft" data-act="add-payment" data-item="${it.id}">+ רישום תשלום</button></div>`;
       })() : ''}
     `, {
@@ -298,17 +298,21 @@
   }
 
   // ---------- תשלומים ----------
-  function bars(rows, total) {
-    return rows.map(([k, v]) => `<div class="bar-line"><div class="bl-top"><span>${esc(k)}</span><b class="num">${money(v)}</b></div>
-      <div class="progress"><i style="width:${total ? (v / total) * 100 : 0}%"></i></div></div>`).join('') || '<div class="muted small">אין עדיין נתונים</div>';
-  }
+  const whatOf = (p) => p.description || itemName(p.budget_item_id) || p.note || '';
+  const PAYER_ORDER = ['הורים זיו', 'הורים זהר', 'זהר', 'זיו'];
+  const openPayers = new Set();
+
   function viewPayments() {
     const t = totals();
-    const list = S.payments;
-    const byItem = groupSum(list, (p) => itemName(p.budget_item_id) || 'לא משויך לפריט');
+    const names = [...PAYER_ORDER, ...new Set(S.payments.map((p) => p.payer || 'לא צוין').filter((n) => !PAYER_ORDER.includes(n)))];
+    const rows = names.map((name) => {
+      const list = S.payments.filter((p) => (p.payer || 'לא צוין') === name);
+      return { name, list, sum: list.reduce((a, p) => a + (p.amount || 0), 0) };
+    }).filter((r) => r.list.length || PAYER_ORDER.includes(r.name));
+    const max = Math.max(1, ...rows.map((r) => r.sum));
     return `
       <div class="page-title">
-        <div><h1>שולם עד עכשיו</h1><p>למה שילמנו, כמה, באיזה אופן ומי שילם</p></div>
+        <div><h1>שולם עד עכשיו</h1><p>לוחצים על שם כדי לראות על מה שילם, כמה ובאיזה אופן</p></div>
         <button class="btn" data-act="add-payment">+ תשלום</button>
       </div>
       <div class="summary-strip">
@@ -317,37 +321,37 @@
         <div class="card"><div class="label">אחוז ששולם מההוצאות</div><div class="value num">${t.expenses ? Math.round((t.paid / t.expenses) * 100) : 0}%</div>
           <div class="progress" style="margin-top:6px"><i style="width:${t.expenses ? Math.min(100, (t.paid / t.expenses) * 100) : 0}%"></i></div></div>
       </div>
-      <div class="grid pay-cols">
-        <div class="card"><h2>👛 מי שילם</h2>${bars(groupSum(list, (p) => p.payer), t.paid)}</div>
-        <div class="card"><h2>💳 באיזה אופן</h2>${bars(groupSum(list, (p) => p.method), t.paid)}</div>
-        <div class="card"><h2>🧾 על מה</h2>${bars(byItem, t.paid)}</div>
-      </div>
-      <div class="card" style="margin-top:16px;padding:0;overflow:hidden">
-        <h2 style="padding:18px 20px 0">כל התשלומים <span class="muted small">${list.length} תשלומים · לחצו לעריכה</span></h2>
-        ${list.length ? `<div class="pay-table" role="table">
-          <div class="pt-row pt-head" role="row"><span>תאריך</span><span>על מה</span><span>מי שילם</span><span>באיזה אופן</span><span>הערה</span><span class="pt-amt">סכום</span></div>
-          ${list.map((p) => {
-            const b = S.budget.find((x) => x.id === p.budget_item_id);
-            return `<div class="pt-row" role="row" data-act="edit-payment" data-id="${p.id}">
-              <span class="pt-date muted">${fmtIso(p.paid_on) || '—'}</span>
-              <span class="pt-what"><b>${b ? esc(b.name) : '<span class="muted">לא משויך</span>'}</b>${b ? `<small class="muted"> · ${catIcon(b.category)} ${esc(b.category)}</small>` : ''}</span>
-              <span class="pt-who">${p.payer ? `<span class="chip info">${esc(p.payer)}</span>` : '<span class="muted">—</span>'}</span>
-              <span class="pt-how">${esc(p.method) || '<span class="muted">—</span>'}</span>
-              <span class="pt-note muted">${esc(p.note)}</span>
-              <span class="pt-amt num">${money(p.amount)}</span>
-            </div>`;
-          }).join('')}</div>`
-        : `<div class="empty"><div class="big">💳</div>עוד לא נרשמו תשלומים<br><br><button class="btn" data-act="add-payment">+ תשלום ראשון</button></div>`}
+      <div class="card payers">
+        <h2>👛 המאזן לפי מי ששילם</h2>
+        ${rows.map((r) => {
+          const open = openPayers.has(r.name);
+          return `<div class="payer ${open ? 'open' : ''}">
+            <button type="button" class="payer-head" data-act="toggle-payer" data-name="${esc(r.name)}" aria-expanded="${open}">
+              <span class="pname">${esc(r.name)}</span>
+              <span class="pcount muted small">${r.list.length === 1 ? 'תשלום אחד' : r.list.length ? `${r.list.length} תשלומים` : 'עוד לא שילמו'}</span>
+              <b class="num psum">${money(r.sum)}</b>
+              <span class="chev" aria-hidden="true">‹</span>
+              <span class="progress pbar"><i style="width:${(r.sum / max) * 100}%"></i></span>
+            </button>
+            ${open ? `<div class="payer-body">
+              ${r.list.map((p) => `<div class="pd-row" data-act="edit-payment" data-id="${p.id}">
+                <b class="num pd-amt">${money(p.amount)}</b>
+                <span class="pd-what">${whatOf(p) ? esc(whatOf(p)) : '<span class="muted">לא צוין על מה</span>'}</span>
+                <span class="pd-meta muted">${[p.method ? '💳 ' + esc(p.method) : '', p.paid_on ? '📅 ' + fmtIso(p.paid_on) : ''].filter(Boolean).join(' · ')}</span>
+              </div>`).join('')}
+              <button class="btn sm soft" data-act="add-payment" data-payer="${esc(r.name === 'לא צוין' ? '' : r.name)}">+ תשלום של ${esc(r.name)}</button>
+            </div>` : ''}
+          </div>`;
+        }).join('')}
       </div>`;
   }
 
   function paymentModal(p = {}) {
-    const cats = categories(S.budget);
-    const opts = cats.map((c) => `<optgroup label="${esc(c)}">${S.budget.filter((b) => b.category === c).map((b) =>
-      `<option value="${b.id}" ${p.budget_item_id === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</optgroup>`).join('');
     const today = new Date(); const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const what0 = whatOf(p);
     openModal(p.id ? 'עריכת תשלום' : 'תשלום חדש', `
-      <label class="field"><span>על מה שילמנו?</span><select name="budget_item_id"><option value="">לא משויך לפריט</option>${opts}</select></label>
+      <label class="field"><span>על מה שילמנו?</span><input type="text" name="description" list="dl-what" value="${esc(what0)}" placeholder="למשל: מקדמה לאיפור שיער" required>
+        <datalist id="dl-what">${S.budget.map((b) => `<option value="${esc(b.name)}">`).join('')}</datalist></label>
       <div class="row2">
         <label class="field"><span>כמה (₪)</span><input type="number" inputmode="decimal" name="amount" value="${p.amount ?? ''}" required></label>
         <label class="field"><span>מתי</span><input type="date" name="paid_on" value="${p.id ? esc(p.paid_on || '') : iso}"></label>
@@ -358,7 +362,6 @@
       <label class="field"><span>באיזה אופן</span><input type="text" name="method" list="dl-methods" value="${esc(p.method || '')}">
         <datalist id="dl-methods">${METHODS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
       <div class="quick" data-for="method">${METHODS.map((x) => `<button type="button" class="${p.method === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>
-      <label class="field"><span>הערה</span><input type="text" name="note" value="${esc(p.note || '')}" placeholder="למשל: מקדמה, תשלום שני מתוך שלושה"></label>
     `, {
       danger: p.id ? { label: 'מחיקה', fn: async () => { if (confirm('למחוק את התשלום?')) { await api('payment.delete', { id: p.id }); return true; } } } : null,
       onOpen: (m) => {
@@ -371,7 +374,12 @@
         });
       },
       submit: async (f) => {
-        await api('payment.upsert', { item: { ...f, id: p.id } });
+        const desc = f.description.trim();
+        // אם מה שנכתב הוא בדיוק שם של שורה בתקציב – מקשרים אליה, כדי שיופיע "שולם" גם בתקציב
+        const match = S.budget.find((b) => b.name.trim() === desc);
+        const budget_item_id = match ? match.id : (p.budget_item_id && desc === what0 ? p.budget_item_id : null);
+        await api('payment.upsert', { item: { ...f, description: desc, note: '', budget_item_id, id: p.id } });
+        if (f.payer) openPayers.add(f.payer);
         toast('התשלום נשמר ✓');
       },
     });
@@ -648,7 +656,8 @@
         if (confirm(`למחוק את "${x.name}"?`)) { inc.extra.splice(Number(el.dataset.i), 1); saveSettings({ income: inc }, true); }
         break;
       }
-      case 'add-payment': paymentModal(el.dataset.item ? { budget_item_id: Number(el.dataset.item) } : {}); break;
+      case 'add-payment': paymentModal(el.dataset.item ? { budget_item_id: Number(el.dataset.item) } : el.dataset.payer ? { payer: el.dataset.payer } : {}); break;
+      case 'toggle-payer': { const n = el.dataset.name; openPayers.has(n) ? openPayers.delete(n) : openPayers.add(n); render(); break; }
       case 'edit-payment': paymentModal(S.payments.find((p) => p.id === id)); break;
       case 'vcat': ui.vendorCat = el.dataset.cat; saveUi(); render(); break;
       case 'vview': ui.vendorView = el.dataset.v; saveUi(); render(); break;
@@ -663,7 +672,7 @@
       case 'export-vendors': download('ספקים.csv', csv([['קטגוריה', 'שם', 'מחיר', 'מחיר כפי שנאמר', 'סטטוס', 'דירוג', 'מיקום', 'טלפון', 'מקדמה', 'מה כלול', 'הערות'],
         ...S.vendors.map((v) => [v.category, v.name, v.price ?? '', v.price_text, STATUS_TXT[v.status], v.rating, v.location, v.phone, v.deposit, v.includes, v.notes])])); break;
       case 'export-payments': download('תשלומים.csv', csv([['תאריך', 'על מה', 'קטגוריה', 'סכום', 'מי שילם', 'אופן תשלום', 'הערה'],
-        ...S.payments.map((p) => { const b = S.budget.find((x) => x.id === p.budget_item_id); return [fmtIso(p.paid_on), b ? b.name : '', b ? b.category : '', p.amount, p.payer, p.method, p.note]; })])); break;
+        ...S.payments.map((p) => { const b = S.budget.find((x) => x.id === p.budget_item_id); return [fmtIso(p.paid_on), whatOf(p), b ? b.category : '', p.amount, p.payer, p.method, p.note]; })])); break;
       case 'logout': await fetch('/api/login', { method: 'DELETE' }); location.reload(); break;
     }
   });

@@ -129,9 +129,9 @@ const SEED_VENDORS = [
 
 // גליון "מי שילם למה וכמה"
 const SEED_PAYMENTS = [
-  { item: 'מנה לפי מינימום', amount: 5000, payer: 'הורים זהר', note: 'מקדמה לאולם' },
-  { item: null, amount: 5000, payer: 'הורים זיו', note: '' },
-  { item: 'איפור שיער', amount: 700, payer: 'זהר', note: 'מקדמה איפור שיער (ענבל)' },
+  { item: 'מנה לפי מינימום', amount: 5000, payer: 'הורים זהר', description: 'מקדמה לאולם' },
+  { item: null, amount: 5000, payer: 'הורים זיו', description: '' },
+  { item: 'איפור שיער', amount: 700, payer: 'זהר', method: 'ביט', description: 'מקדמה לאיפור שיער (ענבל)' },
 ];
 
 module.exports = { SEED_SETTINGS, SEED_BUDGET, SEED_VENDORS, SEED_PAYMENTS };

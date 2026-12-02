@@ -11,7 +11,7 @@ async function state() {
     q('SELECT data FROM settings WHERE id = 1'),
     q('SELECT * FROM budget_items ORDER BY sort, id'),
     q('SELECT * FROM vendors ORDER BY sort, id'),
-    q(`SELECT id, budget_item_id, amount, payer, method, note, to_char(paid_on, 'YYYY-MM-DD') AS paid_on, created_at
+    q(`SELECT id, budget_item_id, amount, payer, method, description, note, to_char(paid_on, 'YYYY-MM-DD') AS paid_on, created_at
        FROM payments ORDER BY paid_on DESC NULLS LAST, id DESC`),
   ]);
   const fix = (r) => {
@@ -88,7 +88,7 @@ const ops = {
     if (budgetItemId && Number(v.deposit) > 0) {
       const has = await q('SELECT 1 FROM payments WHERE budget_item_id = $1 LIMIT 1', [budgetItemId]);
       if (has.rowCount === 0) {
-        await q('INSERT INTO payments (budget_item_id, amount, note) VALUES ($1,$2,$3)', [budgetItemId, v.deposit, `מקדמה – ${v.name}`]);
+        await q('INSERT INTO payments (budget_item_id, amount, description) VALUES ($1,$2,$3)', [budgetItemId, v.deposit, `מקדמה – ${v.name}`]);
       }
     }
   },
@@ -96,11 +96,14 @@ const ops = {
     const amount = num(item.amount);
     if (!amount) throw new Error('צריך סכום');
     const date = /^\d{4}-\d{2}-\d{2}$/.test(item.paid_on || '') ? item.paid_on : null;
-    const vals = [num(item.budget_item_id), amount, str(item.payer, 100), str(item.method, 100), date, str(item.note, 1000)];
+    const vals = [num(item.budget_item_id), amount, str(item.payer, 100), str(item.method, 100), date,
+      str(item.description, 300), str(item.note, 1000)];
     if (item.id) {
-      await q('UPDATE payments SET budget_item_id=$1, amount=$2, payer=$3, method=$4, paid_on=$5, note=$6 WHERE id=$7', [...vals, item.id]);
+      await q(`UPDATE payments SET budget_item_id=$1, amount=$2, payer=$3, method=$4, paid_on=$5, description=$6, note=$7
+               WHERE id=$8`, [...vals, item.id]);
     } else {
-      await q('INSERT INTO payments (budget_item_id, amount, payer, method, paid_on, note) VALUES ($1,$2,$3,$4,$5,$6)', vals);
+      await q(`INSERT INTO payments (budget_item_id, amount, payer, method, paid_on, description, note)
+               VALUES ($1,$2,$3,$4,$5,$6,$7)`, vals);
     }
   },
   async 'payment.delete'({ id }) {
