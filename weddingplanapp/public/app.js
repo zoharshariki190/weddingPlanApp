@@ -455,8 +455,8 @@
           <span class="chip ${v.status}">${STATUS_TXT[v.status]}</span>${best ? '<span class="chip best">הכי זול</span>' : ''}
         </div>
       </div>
-      <div class="price num">${v.price != null ? money(v.price) : '<span class="muted" style="font-size:1.1rem">אין הצעת מחיר</span>'}
-        ${v.price_text ? `<small>${esc(v.price_text)}</small>` : ''}</div>
+      <div class="price num">${v.price != null ? money(v.price) + (v.price_text ? `<small>${esc(v.price_text)}</small>` : '')
+        : v.price_text ? esc(v.price_text) : '<span class="muted" style="font-size:1.1rem">אין הצעת מחיר</span>'}</div>
       ${diffHtml(v)}
       ${v.location || v.phone || v.deposit ? `<div class="meta">${v.location ? `<span>📍 ${esc(v.location)}</span>` : ''}${v.phone ? `<a href="tel:${esc(v.phone)}">📞 ${esc(v.phone)}</a>` : ''}${v.deposit ? `<span>💳 מקדמה ${money(v.deposit)}</span>` : ''}</div>` : ''}
       ${inc.length ? `<ul class="incl">${inc.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -473,7 +473,8 @@
   function vendorTable(list, minPrice) {
     const rows = [
       ['סטטוס', (v) => `<span class="chip ${v.status}">${STATUS_TXT[v.status]}</span>`],
-      ['מחיר', (v) => (v.price != null ? money(v.price) : '—') + (v.price_text ? `<div class="muted small">${esc(v.price_text)}</div>` : ''), (v) => v.price != null && v.price === minPrice],
+      ['מחיר', (v) => v.price == null ? (esc(v.price_text) || '—')
+        : money(v.price) + (v.price_text ? `<div class="muted small">${esc(v.price_text)}</div>` : ''), (v) => v.price != null && v.price === minPrice],
       ['מול התקציב', (v) => diffHtml(v) || '—'],
       ['דירוג', (v) => stars(v)],
       ['מה כלול', (v) => `<div class="pre">${esc(v.includes) || '—'}</div>`],

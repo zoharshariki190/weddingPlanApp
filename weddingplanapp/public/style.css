@@ -290,7 +290,17 @@ h1, h2, h3 { margin: 0; line-height: 1.25; }
 .vactions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
 
 .cmp-wrap { overflow-x: auto; border-radius: var(--radius); box-shadow: var(--shadow); background: #fff; }
-table.cmp { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 640px; font-size: .92rem; }
+table.cmp { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .92rem; }
+/* עמודת הכותרות צרה ככל האפשר, ולכל ספק עמודה ברוחב סביר (גוללים הצידה כשיש הרבה ספקים) */
+.cmp tbody th, .cmp thead th:first-child { width: 1%; white-space: nowrap; }
+.cmp td, .cmp thead th:not(:first-child) { min-width: 180px; }
+.cmp td .btn { margin: 2px 0; }
+@media (max-width: 600px) {
+  .cmp th, .cmp td { padding: 8px 10px; font-size: .86rem; }
+  .cmp tbody th { font-size: .8rem; padding-inline: 8px; }
+  .cmp td, .cmp thead th:not(:first-child) { min-width: 150px; }
+  .cmp .stars button { font-size: 1rem; }
+}
 .cmp th, .cmp td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: right; }
 .cmp thead th { background: var(--red); color: #fff; position: sticky; top: 0; font-weight: 600; }
 .cmp tbody th { background: var(--blush); color: var(--red-dark); font-weight: 600; white-space: nowrap; position: sticky; right: 0; }
