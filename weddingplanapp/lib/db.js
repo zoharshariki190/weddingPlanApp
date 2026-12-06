@@ -77,6 +77,17 @@ function ensureSchema() {
         note TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+      // קבצים של ספקים (חוזים, הצעות מחיר) – נשמרים במסד עצמו, בלי שירות נוסף
+      await q(`CREATE TABLE IF NOT EXISTS vendor_files (
+        id SERIAL PRIMARY KEY,
+        vendor_id INT NOT NULL,
+        name TEXT NOT NULL,
+        mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+        size INT NOT NULL DEFAULT 0,
+        data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+      await q('CREATE INDEX IF NOT EXISTS vendor_files_vendor ON vendor_files (vendor_id)');
       // "על מה שילמנו" – טקסט חופשי (נוסף אחרי הגרסה הראשונה)
       await q(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`);
       await q(`UPDATE payments SET description = note, note = '' WHERE description = '' AND note <> ''`);

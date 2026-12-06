@@ -7,19 +7,20 @@ const str = (v, max = 5000) => String(v ?? '').slice(0, max);
 const STATUSES = ['considering', 'chosen', 'rejected'];
 
 async function state() {
-  const [s, b, v, p] = await Promise.all([
+  const [s, b, v, p, f] = await Promise.all([
     q('SELECT data FROM settings WHERE id = 1'),
     q('SELECT * FROM budget_items ORDER BY sort, id'),
     q('SELECT * FROM vendors ORDER BY sort, id'),
     q(`SELECT id, budget_item_id, amount, payer, method, description, note, to_char(paid_on, 'YYYY-MM-DD') AS paid_on, created_at
        FROM payments ORDER BY paid_on DESC NULLS LAST, id DESC`),
+    q('SELECT id, vendor_id, name, mime, size, created_at FROM vendor_files ORDER BY id'),
   ]);
   const fix = (r) => {
     const o = { ...r };
     for (const k of ['qty', 'unit_price', 'amount', 'paid', 'price', 'deposit']) if (k in o && o[k] !== null) o[k] = Number(o[k]);
     return o;
   };
-  return { settings: s.rows[0]?.data || {}, budget: b.rows.map(fix), vendors: v.rows.map(fix), payments: p.rows.map(fix) };
+  return { settings: s.rows[0]?.data || {}, budget: b.rows.map(fix), vendors: v.rows.map(fix), payments: p.rows.map(fix), files: f.rows };
 }
 
 async function nextSort(table) {
@@ -67,6 +68,7 @@ const ops = {
     }
   },
   async 'vendor.delete'({ id }) {
+    await q('DELETE FROM vendor_files WHERE vendor_id = $1', [id]);
     await q('DELETE FROM vendors WHERE id = $1', [id]);
   },
   async 'vendor.status'({ id, status }) {

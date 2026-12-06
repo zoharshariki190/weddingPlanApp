@@ -3,7 +3,7 @@
   'use strict';
 
   // ---------- מצב ----------
-  const S = { settings: {}, budget: [], vendors: [], payments: [] };
+  const S = { settings: {}, budget: [], vendors: [], payments: [], files: [] };
   const ui = { vendorCat: null, vendorView: 'cards', vendorSort: 'price' };
   try { Object.assign(ui, JSON.parse(localStorage.getItem('wed-ui') || '{}')); } catch {}
   const saveUi = () => { try { localStorage.setItem('wed-ui', JSON.stringify(ui)); } catch {} };
@@ -445,6 +445,53 @@
     `<button data-act="rate" data-id="${v.id}" data-n="${n}" class="${n <= (v.rating || 0) ? 'on' : ''}" aria-label="${n} כוכבים">★</button>`).join('')}</span>`;
   const lines = (s) => String(s || '').split(/\n|,\s+(?![^(]*\))/).map((x) => x.trim()).filter(Boolean);
 
+  // ---------- קבצים (חוזה / הסכם) ----------
+  const filesOf = (vid) => (S.files || []).filter((f) => f.vendor_id === vid);
+  const fsize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB');
+  const ficon = (f) => (/pdf/.test(f.mime) ? '📄' : /^image\//.test(f.mime) ? '🖼️' : '📎');
+  function filesBox(v, compact = false) {
+    const fl = filesOf(v.id);
+    return `<div class="vfiles">
+      ${fl.map((f) => `<div class="vfile">
+        <a href="/api/files?id=${f.id}" target="_blank" rel="noopener">${ficon(f)} <span>${esc(f.name)}</span></a>
+        ${compact ? '' : `<span class="muted small num">${fsize(f.size)}</span>`}
+        <button type="button" class="icon-btn" data-act="del-file" data-id="${f.id}" title="מחיקת הקובץ" aria-label="מחיקת ${esc(f.name)}">✕</button>
+      </div>`).join('')}
+      <label class="btn sm soft file-btn">📎 ${fl.length ? 'הוספת קובץ' : 'הוספת חוזה / הסכם'}
+        <input type="file" class="sr-file" data-act="upload" data-vendor="${v.id}" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"></label>
+    </div>`;
+  }
+  async function reload() {
+    const r = await fetch('/api/data', { credentials: 'same-origin' });
+    if (r.status === 401) return showLogin();
+    Object.assign(S, await r.json()); render();
+  }
+  // תמונה גדולה (למשל צילום של חוזה בטלפון) מוקטנת לפני ההעלאה
+  function shrinkImage(file) {
+    return new Promise((resolve) => {
+      const img = new Image(); const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, 2400 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        c.toBlob((b) => resolve(b && b.size < file.size ? new File([b], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.85);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+  async function uploadFile(vendorId, file) {
+    if (/^image\//.test(file.type) && !/gif|svg/.test(file.type) && file.size > 1.5 * 1048576) file = await shrinkImage(file);
+    if (file.size > 4 * 1048576) return toast('הקובץ גדול מ-4MB. נסו PDF קטן יותר או צילום');
+    toast('מעלה את הקובץ…');
+    const r = await fetch(`/api/files?vendor=${vendorId}&name=${encodeURIComponent(file.name)}&type=${encodeURIComponent(file.type || '')}`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(j.error === 'TOO_BIG' ? 'הקובץ גדול מ-4MB' : j.message || j.error || 'ההעלאה נכשלה');
+    await reload(); toast('הקובץ נשמר ✓');
+  }
+
   function vendorCard(v, minPrice) {
     const inc = lines(v.includes);
     const best = v.price != null && v.price === minPrice && v.status !== 'rejected';
@@ -452,7 +499,7 @@
       <div class="top">
         <div><h3>${esc(v.name)}</h3>${stars(v)}</div>
         <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
-          <span class="chip ${v.status}">${STATUS_TXT[v.status]}</span>${best ? '<span class="chip best">הכי זול</span>' : ''}
+          <span class="chip ${v.status}">${STATUS_TXT[v.status]}</span>${best ? '<span class="chip best">הכי זול</span>' : ''}${filesOf(v.id).length ? '<span class="chip info">📄 חוזה</span>' : ''}
         </div>
       </div>
       <div class="price num">${v.price != null ? money(v.price) + (v.price_text ? `<small>${esc(v.price_text)}</small>` : '')
@@ -461,6 +508,7 @@
       ${v.location || v.phone || v.deposit ? `<div class="meta">${v.location ? `<span>📍 ${esc(v.location)}</span>` : ''}${v.phone ? `<a href="tel:${esc(v.phone)}">📞 ${esc(v.phone)}</a>` : ''}${v.deposit ? `<span>💳 מקדמה ${money(v.deposit)}</span>` : ''}</div>` : ''}
       ${inc.length ? `<ul class="incl">${inc.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${v.notes ? `<div class="notes ${v.notes.length > 160 ? 'clamp' : ''}">${esc(v.notes)}</div>${v.notes.length > 160 ? '<button class="more" data-act="more">קראו עוד</button>' : ''}` : ''}
+      ${filesBox(v)}
       ${v.status === 'rejected' ? `<div class="vactions"><button class="btn sm restore" data-act="status" data-s="considering" data-id="${v.id}">↩ שחזור</button>
         <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button></div>` : `<div class="vactions">
         ${v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו! 💍</button>` : `<button class="btn sm soft" data-act="status" data-s="considering" data-id="${v.id}">ביטול בחירה</button>`}
@@ -480,6 +528,7 @@
       ['מה כלול', (v) => `<div class="pre">${esc(v.includes) || '—'}</div>`],
       ['מיקום', (v) => esc(v.location) || '—'],
       ['מקדמה', (v) => (v.deposit ? money(v.deposit) : '—')],
+      ['חוזה / קבצים', (v) => filesBox(v, true)],
       ['הערות', (v) => `<div class="pre">${esc(v.notes) || '—'}</div>`],
       ['', (v) => v.status === 'rejected' ? `<button class="btn sm restore" data-act="status" data-s="considering" data-id="${v.id}">↩ שחזור</button>`
         : v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו!</button> <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`
@@ -657,6 +706,11 @@
         if (confirm(`למחוק את "${x.name}"?`)) { inc.extra.splice(Number(el.dataset.i), 1); saveSettings({ income: inc }, true); }
         break;
       }
+      case 'del-file': {
+        const f = (S.files || []).find((x) => x.id === id);
+        if (f && confirm(`למחוק את "${f.name}"?`)) { await fetch(`/api/files?id=${id}`, { method: 'DELETE', credentials: 'same-origin' }); await reload(); toast('הקובץ נמחק'); }
+        break;
+      }
       case 'add-payment': paymentModal(el.dataset.item ? { budget_item_id: Number(el.dataset.item) } : el.dataset.payer ? { payer: el.dataset.payer } : {}); break;
       case 'toggle-payer': { const n = el.dataset.name; openPayers.has(n) ? openPayers.delete(n) : openPayers.add(n); render(); break; }
       case 'edit-payment': paymentModal(S.payments.find((p) => p.id === id)); break;
@@ -680,6 +734,7 @@
 
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.act === 'upload' && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; uploadFile(Number(t.dataset.vendor), f); return; }
     if (t.dataset.act === 'vsort') { ui.vendorSort = t.value; saveUi(); render(); }
     if (t.dataset.inc) { const inc = S.settings.income; inc[t.dataset.inc] = Number(t.value) || 0; saveSettings({ income: inc }, true); }
     if (t.dataset.extra) { const inc = S.settings.income; inc.extra[Number(t.dataset.extra)].amount = Number(t.value) || 0; saveSettings({ income: inc }, true); }
