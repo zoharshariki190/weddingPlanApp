@@ -47,6 +47,30 @@
     for (const p of list) { const k = key(p) || 'לא צוין'; m.set(k, (m.get(k) || 0) + (p.amount || 0)); }
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }
+  // כל מי ששילם, בסדר קבוע (הורים זיו, הורים זהר, זהר, זיו) ואחריהם אחרים
+  function payerTotals() {
+    const order = ['הורים זיו', 'הורים זהר', 'זהר', 'זיו'];
+    return groupSum(S.payments, (p) => p.payer).filter(([, v]) => v)
+      .sort((a, b) => ((order.indexOf(a[0]) + 1) || 99) - ((order.indexOf(b[0]) + 1) || 99));
+  }
+  // זיהוי לפי מילות מפתח לאיזו שורה בתקציב שייך תשלום
+  function detectItem(text) {
+    if (!window.WedMatch || !String(text || '').trim()) return null;
+    return window.WedMatch.matchPayment(text, S.budget, S.vendors, (v) => (v ? linkedItem(v) : null));
+  }
+  // מה מוצג מתחת לשם שורה בתקציב: ספק שנבחר, תשלומים, והערה
+  function itemLines(it) {
+    const lines = [];
+    const chosen = S.vendors.filter((v) => v.status === 'chosen' && linkedItem(v)?.id === it.id);
+    for (const v of chosen) lines.push(`<span class="il chosen-l">✓ נבחר: ${esc(v.name)}</span>`);
+    for (const p of S.payments.filter((p) => p.budget_item_id === it.id)) {
+      const what = p.description || 'תשלום';
+      lines.push(`<span class="il pay-l">💳 ${esc(what)} · <b class="num">${money(p.amount)}</b>${p.payer ? ' · ' + esc(p.payer) : ''}${p.method ? ' · ' + esc(p.method) : ''}</span>`);
+    }
+    const note = (it.note || '').trim();
+    if (note && !/^נבחר:/.test(note) && !chosen.some((v) => v.name === note)) lines.push(`<span class="il">${esc(note)}</span>`);
+    return lines;
+  }
   function weddingDate() {
     const [y, m, d] = (S.settings.weddingDate || '2027-12-12').split('-').map(Number);
     return new Date(y, m - 1, d);
@@ -139,7 +163,7 @@
           <div class="hint">הכנסות פחות הוצאות</div></div>
         <a class="card stat stat-link" href="#payments"><div class="label">שולם עד עכשיו <span class="go">פירוט ←</span></div><div class="value num">${money(t.paid)}</div>
           <div class="progress" style="margin-top:8px"><i style="width:${paidPct}%"></i></div>
-          <div class="hint">${groupSum(S.payments, (p) => p.payer).slice(0, 3).map(([k, v]) => `${esc(k)} ${money(v)}`).join(' · ') || 'עוד לא נרשמו תשלומים'}</div>
+          <div class="hint payer-hint">${payerTotals().map(([k, v]) => `<span>${esc(k)} <b class="num">${money(v)}</b></span>`).join('') || 'עוד לא נרשמו תשלומים'}</div>
           <div class="hint">נשאר לשלם ${money(t.toPay)}</div></a>
       </div>
 
@@ -247,8 +271,7 @@
             <ul class="items">
               ${items.map((it) => `<li data-act="edit-item" data-id="${it.id}">
                 <div class="nm"><b>${esc(it.name)}</b>${
-                  it.qty != null && it.unit_price != null ? `<span>${nf.format(it.qty)} × ${money(it.unit_price)}${it.note ? ' · ' + esc(it.note) : ''}</span>`
-                  : it.note ? `<span>${esc(it.note)}</span>` : ''}</div>
+                  it.qty != null && it.unit_price != null ? `<span>${nf.format(it.qty)} × ${money(it.unit_price)}</span>` : ''}${itemLines(it).join('')}</div>
                 <div class="amt">${it.amount == null && it.qty == null ? '<span class="muted">—</span>' : money(itemCost(it))}
                   ${paidFor(it.id) ? `<small>שולם ${money(paidFor(it.id))}</small>` : ''}</div>
               </li>`).join('')}
@@ -352,6 +375,10 @@
     openModal(p.id ? 'עריכת תשלום' : 'תשלום חדש', `
       <label class="field"><span>על מה שילמנו?</span><input type="text" name="description" list="dl-what" value="${esc(what0)}" placeholder="למשל: מקדמה לאיפור שיער" required>
         <datalist id="dl-what">${S.budget.map((b) => `<option value="${esc(b.name)}">`).join('')}</datalist></label>
+      <div class="link-hint" id="link-hint"></div>
+      <details class="link-pick"><summary>לשייך לשורה אחרת בתקציב</summary>
+        <select name="budget_item_id"><option value="">בלי שיוך לתקציב</option>${categories(S.budget).map((c) => `<optgroup label="${esc(c)}">${
+          S.budget.filter((b) => b.category === c).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</optgroup>`).join('')}</select></details>
       <div class="row2">
         <label class="field"><span>כמה (₪)</span><input type="number" inputmode="decimal" name="amount" value="${p.amount ?? ''}" required></label>
         <label class="field"><span>מתי</span><input type="date" name="paid_on" value="${p.id ? esc(p.paid_on || '') : iso}"></label>
@@ -365,6 +392,18 @@
     `, {
       danger: p.id ? { label: 'מחיקה', fn: async () => { if (confirm('למחוק את התשלום?')) { await api('payment.delete', { id: p.id }); return true; } } } : null,
       onOpen: (m) => {
+        const desc = $('[name=description]', m), sel = $('[name=budget_item_id]', m), hint = $('#link-hint', m);
+        let manual = !!(p.id && p.budget_item_id);
+        if (p.budget_item_id) sel.value = p.budget_item_id;
+        const show = () => {
+          const b = S.budget.find((x) => x.id === Number(sel.value));
+          hint.innerHTML = b ? `🔗 יופיע בתקציב תחת <b>${esc(b.name)}</b> <span class="muted">(${catIcon(b.category)} ${esc(b.category)})</span>`
+            : desc.value.trim() ? '<span class="muted">לא זוהתה שורה בתקציב – התשלום ייספר רק בסך הכול</span>' : '';
+        };
+        const auto = () => { if (!manual) { const d = detectItem(desc.value); sel.value = d && d.item ? d.item.id : ''; } show(); };
+        desc.addEventListener('input', auto);
+        sel.addEventListener('change', () => { manual = true; show(); });
+        auto();
         $$('.quick', m).forEach((q) => {
           const input = $(`[name=${q.dataset.for}]`, m);
           $$('button', q).forEach((b) => (b.onclick = () => {
@@ -375,9 +414,7 @@
       },
       submit: async (f) => {
         const desc = f.description.trim();
-        // אם מה שנכתב הוא בדיוק שם של שורה בתקציב – מקשרים אליה, כדי שיופיע "שולם" גם בתקציב
-        const match = S.budget.find((b) => b.name.trim() === desc);
-        const budget_item_id = match ? match.id : (p.budget_item_id && desc === what0 ? p.budget_item_id : null);
+        const budget_item_id = f.budget_item_id ? Number(f.budget_item_id) : null;
         await api('payment.upsert', { item: { ...f, description: desc, note: '', budget_item_id, id: p.id } });
         if (f.payer) openPayers.add(f.payer);
         toast('התשלום נשמר ✓');

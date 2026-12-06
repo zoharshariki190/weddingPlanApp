@@ -1,6 +1,7 @@
 // חיבור למסד הנתונים של Vercel (Postgres דרך Neon) + יצירת טבלאות ונתוני פתיחה מהאקסל
 const { Pool } = require('pg');
 const { SEED_SETTINGS, SEED_BUDGET, SEED_VENDORS, SEED_PAYMENTS } = require('./seed');
+const { matchPayment } = require('../public/match');
 
 const connectionString =
   process.env.DATABASE_URL ||
@@ -141,9 +142,36 @@ function ensureSchema() {
           await q('UPDATE budget_items SET paid = 0 WHERE id = $1', [r.id]);
         }
       }
+      await autoLinkOnce();
     })().catch((e) => { ready = null; throw e; });
   }
   return ready;
+}
+
+// פעם אחת: תשלומים שנרשמו בלי שורת תקציב מקושרים לפי מילות מפתח,
+// והערה ישנה "ענבל – שולמה מקדמה 700 ₪" מתקצרת (המקדמה מוצגת עכשיו אוטומטית מתוך התשלומים)
+async function autoLinkOnce() {
+  const s = await q('SELECT data FROM settings WHERE id = 1');
+  const settings = s.rows[0]?.data;
+  if (!settings || settings.autoLinkV1) return;
+  const budget = (await q('SELECT id, name, category FROM budget_items')).rows;
+  const vendors = (await q('SELECT id, name, category, status, budget_item_id FROM vendors')).rows;
+  const links = settings.vendorCategoryLinks || {};
+  const linkOf = (v) => {
+    if (!v) return null;
+    if (v.budget_item_id) return budget.find((b) => b.id === v.budget_item_id) || null;
+    const nm = links[v.category];
+    return nm ? budget.find((b) => b.name === nm) || null : null;
+  };
+  const pays = (await q(`SELECT id, description, note FROM payments WHERE budget_item_id IS NULL`)).rows;
+  for (const p of pays) {
+    const m = matchPayment(`${p.description} ${p.note}`, budget, vendors, linkOf);
+    if (m && m.item) await q('UPDATE payments SET budget_item_id = $2 WHERE id = $1', [p.id, m.item.id]);
+  }
+  await q(`UPDATE budget_items b SET note = btrim(regexp_replace(note, '\\s*[–-]?\\s*שולמה מקדמה.*$', ''))
+           WHERE note LIKE '%שולמה מקדמה%' AND EXISTS (SELECT 1 FROM payments p WHERE p.budget_item_id = b.id)`);
+  settings.autoLinkV1 = true;
+  await q('UPDATE settings SET data = $1 WHERE id = 1', [JSON.stringify(settings)]);
 }
 
 function resetSchema() { ready = null; }
