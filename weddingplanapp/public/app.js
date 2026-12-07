@@ -809,6 +809,15 @@
       <button class="btn" onclick="location.reload()">לנסות שוב</button></div>`;
   }
 
+  function showError(msg) {
+    hideLoader();
+    $('#app').hidden = false;
+    $('#tabs').hidden = true;
+    $('#view').innerHTML = `<div class="card setup"><h2>אופס, משהו השתבש 😕</h2><p>${esc(msg)}</p>
+      <p class="muted small">הנתונים שלכן שמורים. אפשר לנסות שוב בעוד רגע, ואם זה חוזר – לשלוח צילום מסך של ההודעה הזו.</p>
+      <button class="btn" onclick="location.reload()">לנסות שוב</button></div>`;
+  }
+
   // ---------- מסך פתיחה ----------
   const FIRST = !sessionStorage.getItem('wed-seen');
   const loaderMin = new Promise((r) => setTimeout(r, FIRST ? 4100 : 300));
@@ -825,7 +834,7 @@
       await loaderMin;
       if (r.status === 401) return showLogin();
       if (j.error === 'NO_DB') return showSetup(j.message);
-      if (!r.ok) return showSetup(j.message || 'שגיאה בטעינת הנתונים');
+      if (!r.ok) return showError(`שגיאה בטעינת הנתונים (קוד ${r.status})${j.message ? ': ' + j.message : ''}`);
       Object.assign(S, j);
       $('#login').hidden = true;
       $('#app').hidden = false;

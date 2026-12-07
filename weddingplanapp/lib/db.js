@@ -1,7 +1,9 @@
 // חיבור למסד הנתונים של Vercel (Postgres דרך Neon) + יצירת טבלאות ונתוני פתיחה מהאקסל
 const { Pool } = require('pg');
 const { SEED_SETTINGS, SEED_BUDGET, SEED_VENDORS, SEED_PAYMENTS } = require('./seed');
-const { matchPayment } = require('../public/match');
+// זיהוי מילות מפתח – אם משהו בו נכשל, האתר ממשיך לעבוד בלעדיו
+let matchPayment = null;
+try { ({ matchPayment } = require('./match')); } catch (e) { console.error('match.js not loaded', e); }
 
 const connectionString =
   process.env.DATABASE_URL ||
@@ -142,7 +144,7 @@ function ensureSchema() {
           await q('UPDATE budget_items SET paid = 0 WHERE id = $1', [r.id]);
         }
       }
-      await autoLinkOnce();
+      try { await autoLinkOnce(); } catch (e) { console.error('autoLinkOnce failed', e); }
     })().catch((e) => { ready = null; throw e; });
   }
   return ready;
@@ -153,7 +155,7 @@ function ensureSchema() {
 async function autoLinkOnce() {
   const s = await q('SELECT data FROM settings WHERE id = 1');
   const settings = s.rows[0]?.data;
-  if (!settings || settings.autoLinkV1) return;
+  if (!settings || settings.autoLinkV1 || !matchPayment) return;
   const budget = (await q('SELECT id, name, category FROM budget_items')).rows;
   const vendors = (await q('SELECT id, name, category, status, budget_item_id FROM vendors')).rows;
   const links = settings.vendorCategoryLinks || {};
