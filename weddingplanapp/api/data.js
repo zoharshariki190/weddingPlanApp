@@ -23,6 +23,13 @@ async function state() {
   return { settings: s.rows[0]?.data || {}, budget: b.rows.map(fix), vendors: v.rows.map(fix), payments: p.rows.map(fix), files: f.rows };
 }
 
+async function getSettings() {
+  return (await q('SELECT data FROM settings WHERE id = 1')).rows[0]?.data || {};
+}
+async function putSettings(s) {
+  await q('UPDATE settings SET data = $1 WHERE id = 1', [JSON.stringify(s)]);
+}
+
 async function nextSort(table) {
   const r = await q(`SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM ${table}`);
   return r.rows[0].n;
@@ -116,7 +123,30 @@ const ops = {
   async 'payment.delete'({ id }) {
     await q('DELETE FROM payments WHERE id = $1', [id]);
   },
+  // קטגוריות ספקים ריקות (למשל "רב" לפני שיש ספקים) נשמרות בהגדרות
+  async 'vcat.add'({ name, budgetItemName }) {
+    const n = str(name, 100).trim();
+    if (!n) throw new Error('צריך שם לקטגוריה');
+    const s = await getSettings();
+    s.vendorCategories = [...new Set([...(s.vendorCategories || []), n])];
+    if (budgetItemName) s.vendorCategoryLinks = { ...(s.vendorCategoryLinks || {}), [n]: str(budgetItemName, 200) };
+    await putSettings(s);
+  },
+  async 'vcat.delete'({ name }) {
+    const used = await q('SELECT 1 FROM vendors WHERE category = $1 LIMIT 1', [name]);
+    if (used.rowCount) throw new Error('יש ספקים בקטגוריה הזו – אפשר למחוק רק קטגוריה ריקה');
+    const s = await getSettings();
+    s.vendorCategories = (s.vendorCategories || []).filter((c) => c !== name);
+    if (s.vendorCategoryLinks) delete s.vendorCategoryLinks[name];
+    await putSettings(s);
+  },
   async 'vendor.renameCategory'({ from, to }) {
+    const s = await getSettings();
+    s.vendorCategories = [...new Set((s.vendorCategories || []).map((c) => (c === from ? to : c)))];
+    if (s.vendorCategoryLinks && from in s.vendorCategoryLinks) {
+      s.vendorCategoryLinks[to] = s.vendorCategoryLinks[from]; delete s.vendorCategoryLinks[from];
+    }
+    await putSettings(s);
     await q('UPDATE vendors SET category = $2 WHERE category = $1', [str(from, 100), str(to, 100)]);
   },
 };

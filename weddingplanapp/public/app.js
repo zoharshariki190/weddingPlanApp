@@ -17,7 +17,7 @@
 
   const CAT_ICONS = {
     'אולם': '🏛️', 'צלמים': '📸', 'מוזיקה': '🎶', "דיג'יי": '🎧', 'לבוש': '👗', 'טיפוח': '💅', 'דת': '💍',
-    'טכני': '🧰', 'שטויות': '🎉', 'איפור + שיער': '💄', 'מנהל אירוע': '📋', 'עיצוב': '💐', 'הסעות': '🚌',
+    'טכני': '🧰', 'רב': '📜', 'רבנות': '📜', 'הסעות': '🚌', 'קייטרינג': '🍽️', 'בר': '🍸', 'פרחים': '💐', 'הזמנות': '💌', 'שטויות': '🎉', 'איפור + שיער': '💄', 'מנהל אירוע': '📋', 'עיצוב': '💐', 'הסעות': '🚌',
   };
   const catIcon = (c) => CAT_ICONS[c] || '✨';
   const PALETTE = ['#B5121B', '#E63946', '#7A0C14', '#F28B95', '#C9A227', '#4A1C1F', '#FFB3BA', '#9C6B6F', '#D96C75', '#5E0B12', '#E9C46A', '#B08488'];
@@ -80,6 +80,8 @@
     return Math.round((weddingDate() - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
   }
   const fmtDate = (d) => `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
+  // קטגוריות ספקים: מה שיש בהן ספקים + קטגוריות ריקות שנוספו ידנית
+  const vendorCats = () => { const c = categories(S.vendors); for (const x of S.settings.vendorCategories || []) if (!c.includes(x)) c.push(x); return c; };
   const linkedItem = (v) => {
     if (v.budget_item_id) return S.budget.find((b) => b.id === v.budget_item_id) || null;
     const nm = (S.settings.vendorCategoryLinks || {})[v.category];
@@ -117,7 +119,11 @@
     const v = $('#view');
     if (r === 'budget') v.innerHTML = viewBudget();
     else if (r === 'payments') v.innerHTML = viewPayments();
-    else if (r === 'vendors') v.innerHTML = viewVendors();
+    else if (r === 'vendors') {
+      v.innerHTML = viewVendors();
+      const act = $('.vtab.active'); const strip = act && act.parentElement;
+      if (strip) strip.scrollLeft += act.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - act.offsetWidth) / 2;
+    }
     else if (r === 'settings') v.innerHTML = viewSettings();
     else v.innerHTML = viewHome();
   }
@@ -132,7 +138,7 @@
 
     const cats = categories(S.budget).map((c) => ({ c, sum: S.budget.filter((b) => b.category === c).reduce((a, b) => a + itemCost(b), 0) }))
       .sort((a, b) => b.sum - a.sum);
-    const vcats = categories(S.vendors);
+    const vcats = vendorCats();
     const chosenCount = vcats.filter((c) => S.vendors.some((v) => v.category === c && v.status === 'chosen')).length;
     const paidPct = t.expenses ? Math.min(100, (t.paid / t.expenses) * 100) : 0;
     const usePct = t.income ? Math.min(100, (t.expenses / t.income) * 100) : 0;
@@ -194,7 +200,7 @@
               const open = list.filter((v) => v.status === 'considering').length;
               return `<a class="vcat-row" href="#vendors" data-goto-cat="${esc(c)}">
                 <span class="ico">${catIcon(c)}</span>
-                <span class="t"><b>${esc(c)}</b><span>${chs.length ? 'נבחר: ' + chs.map((x) => `${esc(x.name)} · ${money(x.price)}`).join(' | ') : `${open} בבדיקה`}</span></span>
+                <span class="t"><b>${esc(c)}</b><span>${chs.length ? 'נבחר: ' + chs.map((x) => `${esc(x.name)} · ${money(x.price)}`).join(' | ') : list.length ? `${open} בבדיקה` : 'עוד אין ספקים'}</span></span>
                 ${ch ? '<span class="chip chosen">סגור ✓</span>' : '<span class="chip considering">פתוח</span>'}
               </a>`;
             }).join('') || '<div class="muted">עוד אין ספקים</div>'}
@@ -425,7 +431,7 @@
 
   // ---------- ספקים ----------
   function viewVendors() {
-    const cats = categories(S.vendors);
+    const cats = vendorCats();
     if (!ui.vendorCat || !cats.includes(ui.vendorCat)) ui.vendorCat = cats[0] || null;
     const cat = ui.vendorCat;
     const list = S.vendors.filter((v) => v.category === cat);
@@ -451,7 +457,7 @@
           const ch = S.vendors.some((v) => v.category === c && v.status === 'chosen');
           return `<button class="vtab ${c === cat ? 'active' : ''}" data-act="vcat" data-cat="${esc(c)}">${catIcon(c)} ${esc(c)} <span class="cnt">${n}</span>${ch ? '<span class="ok">✓</span>' : ''}</button>`;
         }).join('')}
-        <button class="vtab" data-act="add-vendor" data-newcat="1">+ קטגוריה חדשה</button>
+        <button class="vtab vtab-add" data-act="add-vcat">+ קטגוריה חדשה</button>
       </div>
       ${cat ? `
       <div class="toolbar">
@@ -467,7 +473,9 @@
       </div>
       ${ref ? `<div class="budget-ref">💰 <span>בתקציב: <b>${esc(ref.name)}</b> (${esc(ref.category)})</span> <b class="num">${money(itemCost(ref))}</b>
         <span class="muted small">· כל ספק מראה כמה הוא מעל/מתחת לסכום הזה</span></div>` : ''}
-      ${list.length === 0 ? `<div class="card empty"><div class="big">🤝</div>אין עדיין ספקים בקטגוריה הזו<br><br><button class="btn" data-act="add-vendor">+ הוספת ספק</button></div>`
+      ${list.length === 0 ? `<div class="card empty"><div class="big">${catIcon(cat)}</div>אין עדיין ספקים ב"${esc(cat)}"<br><br>
+          <button class="btn" data-act="add-vendor">+ הוספת ספק</button>
+          <div style="margin-top:14px"><button class="icon-btn small" data-act="del-vcat" data-cat="${esc(cat)}">🗑 מחיקת הקטגוריה</button></div></div>`
         : ui.vendorView === 'table' ? vendorTable(list, minPrice) : `<div class="vgrid">${list.map((v) => vendorCard(v, minPrice)).join('')}</div>`}
       ` : `<div class="card empty"><div class="big">🤝</div>עוד אין ספקים. מתחילים?<br><br><button class="btn" data-act="add-vendor">+ ספק ראשון</button></div>`}`;
   }
@@ -577,13 +585,43 @@
         `<td class="${best && best(v) ? 'best' : ''} ${v.status === 'chosen' ? 'col-chosen' : ''} ${v.status === 'rejected' ? 'col-rej' : ''}">${f(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
+  function vcatModal() {
+    openModal('קטגוריית ספקים חדשה', `
+      <label class="field"><span>שם הקטגוריה</span><input type="text" name="name" placeholder="למשל: רב, הסעות, עיצוב" required></label>
+      <label class="field"><span>שורה בתקציב שהיא שייכת אליה <span class="muted">(לא חובה)</span></span>
+        <select name="budget"><option value="">בלי</option>${categories(S.budget).map((c) => `<optgroup label="${esc(c)}">${
+          S.budget.filter((b) => b.category === c).map((b) => `<option value="${esc(b.name)}">${esc(b.name)} (${money(itemCost(b))})</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <p class="muted small" style="margin:0">אפשר להוסיף ספקים לקטגוריה מתי שרוצים.</p>
+    `, {
+      okLabel: 'הוספה',
+      onOpen: (m) => {
+        const name = $('[name=name]', m), sel = $('[name=budget]', m); let manual = false;
+        sel.addEventListener('change', () => (manual = true));
+        name.addEventListener('input', () => {
+          if (manual) return;
+          const n = name.value.trim();
+          const exact = S.budget.find((b) => b.name === n);
+          const d = exact ? { item: exact } : detectItem(n);
+          sel.value = d && d.item ? d.item.name : '';
+        });
+      },
+      submit: async (f) => {
+        const name = f.name.trim();
+        if (vendorCats().includes(name)) { ui.vendorCat = name; saveUi(); render(); return toast('הקטגוריה כבר קיימת'); }
+        await api('vcat.add', { name, budgetItemName: f.budget || null });
+        ui.vendorCat = name; saveUi(); render();
+        toast(`הקטגוריה "${name}" נוספה ✓`);
+      },
+    });
+  }
+
   function vendorModal(v = {}) {
     const linkOpts = S.budget.map((b) => `<option value="${b.id}" ${v.budget_item_id === b.id ? 'selected' : ''}>${esc(b.category)} · ${esc(b.name)}</option>`).join('');
     openModal(v.id ? `עריכת ${v.name}` : 'ספק חדש', `
       <div class="row2">
         <label class="field"><span>שם הספק</span><input type="text" name="name" value="${esc(v.name || '')}" required></label>
         <label class="field"><span>קטגוריה</span><input type="text" name="category" list="dl-vcats" value="${esc(v.category ?? ui.vendorCat ?? '')}" required>
-          <datalist id="dl-vcats">${categories(S.vendors).map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+          <datalist id="dl-vcats">${vendorCats().map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
       </div>
       <div class="row2">
         <label class="field"><span>מחיר כולל (₪) – להשוואה</span><input type="number" inputmode="decimal" name="price" value="${v.price ?? ''}"></label>
@@ -841,7 +879,9 @@
       case 'edit-payment': paymentModal(S.payments.find((p) => p.id === id)); break;
       case 'vcat': ui.vendorCat = el.dataset.cat; saveUi(); render(); break;
       case 'vview': ui.vendorView = el.dataset.v; saveUi(); render(); break;
-      case 'add-vendor': vendorModal(el.dataset.newcat ? { category: '' } : {}); break;
+      case 'add-vendor': vendorModal({}); break;
+      case 'add-vcat': vcatModal(); break;
+      case 'del-vcat': if (confirm(`למחוק את הקטגוריה "${el.dataset.cat}"?`)) { await api('vcat.delete', { name: el.dataset.cat }); ui.vendorCat = null; saveUi(); render(); toast('הקטגוריה נמחקה'); } break;
       case 'edit-vendor': vendorModal(vendor()); break;
       case 'choose': chooseModal(vendor()); break;
       case 'status': await api('vendor.status', { id, status: el.dataset.s }); toast(el.dataset.s === 'rejected' ? 'הספק נפסל וירד לסוף הרשימה' : 'הספק שוחזר ✓'); break;

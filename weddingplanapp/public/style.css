@@ -459,3 +459,5 @@ code { background: var(--blush); color: var(--red-dark); padding: 1px 6px; borde
 
 .already { background: var(--warn-bg); border: 1px solid #F3DDB0; border-radius: 14px; padding: 10px 12px; display: grid; gap: 6px; font-size: .92rem; }
 .already .check { color: var(--ink); }
+
+.vtab-add { border-style: dashed; color: var(--red); }
