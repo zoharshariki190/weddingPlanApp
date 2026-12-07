@@ -76,11 +76,16 @@ const ops = {
     await q('UPDATE vendors SET status = $2 WHERE id = $1', [id, status]);
   },
   // בחירת ספק: מסמנים "נבחר", מחזירים את הנבחר הקודם באותה קטגוריה ל"בבדיקה", ומעדכנים את שורת התקציב המקושרת
-  async 'vendor.choose'({ id, budgetItemId, updateBudget }) {
+  // אפשר לבחור כמה ספקים באותה קטגוריה (למשל סטילס וגם מגנטים).
+  // רק ספקים שנשלחו ב-replaceIds חוזרים ל"בבדיקה".
+  async 'vendor.choose'({ id, budgetItemId, updateBudget, replaceIds }) {
     const r = await q('SELECT * FROM vendors WHERE id = $1', [id]);
     const v = r.rows[0];
     if (!v) throw new Error('vendor not found');
-    await q(`UPDATE vendors SET status = 'considering' WHERE category = $1 AND status = 'chosen' AND id <> $2`, [v.category, id]);
+    const repl = (Array.isArray(replaceIds) ? replaceIds : []).map(Number).filter((x) => x && x !== Number(id));
+    if (repl.length) {
+      await q(`UPDATE vendors SET status = 'considering' WHERE category = $1 AND status = 'chosen' AND id = ANY($2::int[])`, [v.category, repl]);
+    }
     await q(`UPDATE vendors SET status = 'chosen', budget_item_id = $2 WHERE id = $1`, [id, num(budgetItemId)]);
     if (updateBudget && budgetItemId && v.price !== null) {
       await q(`UPDATE budget_items SET amount = $2, qty = NULL, unit_price = NULL, note = $3 WHERE id = $1`,

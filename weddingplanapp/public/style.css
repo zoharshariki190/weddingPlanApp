@@ -456,3 +456,6 @@ code { background: var(--blush); color: var(--red-dark); padding: 1px 6px; borde
 .link-pick summary { cursor: pointer; color: var(--red); font-size: .85rem; font-weight: 500; }
 .link-pick select { margin-top: 6px; }
 .items .nm .il b { display: inline; }
+
+.already { background: var(--warn-bg); border: 1px solid #F3DDB0; border-radius: 14px; padding: 10px 12px; display: grid; gap: 6px; font-size: .92rem; }
+.already .check { color: var(--ink); }

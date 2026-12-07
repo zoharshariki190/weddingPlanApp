@@ -189,11 +189,12 @@
           <div class="vcat-list">
             ${vcats.map((c) => {
               const list = S.vendors.filter((v) => v.category === c);
-              const ch = list.find((v) => v.status === 'chosen');
+              const chs = list.filter((v) => v.status === 'chosen');
+              const ch = chs[0];
               const open = list.filter((v) => v.status === 'considering').length;
               return `<a class="vcat-row" href="#vendors" data-goto-cat="${esc(c)}">
                 <span class="ico">${catIcon(c)}</span>
-                <span class="t"><b>${esc(c)}</b><span>${ch ? `נבחר: ${esc(ch.name)} · ${money(ch.price)}` : `${open} בבדיקה`}</span></span>
+                <span class="t"><b>${esc(c)}</b><span>${chs.length ? 'נבחר: ' + chs.map((x) => `${esc(x.name)} · ${money(x.price)}`).join(' | ') : `${open} בבדיקה`}</span></span>
                 ${ch ? '<span class="chip chosen">סגור ✓</span>' : '<span class="chip considering">פתוח</span>'}
               </a>`;
             }).join('') || '<div class="muted">עוד אין ספקים</div>'}
@@ -612,17 +613,96 @@
   }
 
   function chooseModal(v) {
-    const li = linkedItem(v);
-    const opts = S.budget.map((b) => `<option value="${b.id}" ${li && li.id === b.id ? 'selected' : ''}>${esc(b.category)} · ${esc(b.name)} (${money(itemCost(b))})</option>`).join('');
+    const others = S.vendors.filter((x) => x.category === v.category && x.status === 'chosen' && x.id !== v.id);
+    const taken = new Set(others.map((x) => linkedItem(x)?.id).filter(Boolean));
+    // שורת תקציב ברירת מחדל: לפי שם הספק ("מגנטים של דני") ואם לא – לפי הקטגוריה
+    const byName = detectItem(v.name);
+    const li = (byName && byName.item) || linkedItem(v);
+    const opts = categories(S.budget).map((c) => `<optgroup label="${esc(c)}">${S.budget.filter((b) => b.category === c).map((b) =>
+      `<option value="${b.id}" ${li && li.id === b.id ? 'selected' : ''}>${esc(b.name)} (${money(itemCost(b))})${taken.has(b.id) ? ' · תפוס' : ''}</option>`).join('')}</optgroup>`).join('');
     openModal(`בוחרים את ${v.name}? 💍`, `
-      <p style="margin:0">${esc(v.name)} יסומן/תסומן כנבחר/ת ב"${esc(v.category)}"${S.vendors.some((x) => x.category === v.category && x.status === 'chosen' && x.id !== v.id) ? ' (הבחירה הקודמת תחזור ל"בבדיקה")' : ''}.</p>
-      <label class="field"><span>איזו שורה בתקציב זה מחליף?</span><select name="budget"><option value="">בלי לקשר לתקציב</option>${opts}</select></label>
+      <p style="margin:0">${esc(v.name)} יסומן כנבחר ב"${esc(v.category)}".</p>
+      <label class="field"><span>על איזו שורה בתקציב?</span><select name="budget"><option value="">בלי לקשר לתקציב</option>${opts}</select></label>
+      ${others.length ? `<div class="already">
+        <div class="small"><b>כבר בחרתם בקטגוריה הזו.</b> אפשר לבחור כמה ספקים (למשל סטילס וגם מגנטים) – סמנו רק את מי שהספק החדש מחליף:</div>
+        ${others.map((x) => `<label class="check"><input type="checkbox" name="replace_${x.id}" data-item="${linkedItem(x)?.id || ''}">
+          להחליף את ${esc(x.name)}${linkedItem(x) ? ` <span class="muted">(${esc(linkedItem(x).name)})</span>` : ''}</label>`).join('')}
+      </div>` : ''}
       ${v.price != null ? `<label class="check"><input type="checkbox" name="update" checked> לעדכן את הסכום בתקציב ל-${money(v.price)}${v.deposit ? ` ולסמן ששולמה מקדמה ${money(v.deposit)}` : ''}</label>` : ''}
     `, {
       okLabel: 'כן, בחרנו!',
+      onOpen: (m) => {
+        const sel = $('[name=budget]', m);
+        const boxes = $$('[name^=replace_]', m);
+        const touched = new Set();
+        boxes.forEach((b) => b.addEventListener('change', () => touched.add(b.name)));
+        // ברירת מחדל: מחליפים רק ספק שנמצא על אותה שורה בתקציב
+        const sync = () => boxes.forEach((b) => { if (!touched.has(b.name)) b.checked = !!sel.value && b.dataset.item === sel.value; });
+        sel.addEventListener('change', sync); sync();
+      },
       submit: async (f) => {
-        await api('vendor.choose', { id: v.id, budgetItemId: f.budget ? Number(f.budget) : null, updateBudget: !!f.update });
+        const replaceIds = Object.keys(f).filter((k) => k.startsWith('replace_') && f[k]).map((k) => Number(k.slice(8)));
+        await api('vendor.choose', { id: v.id, budgetItemId: f.budget ? Number(f.budget) : null, updateBudget: !!f.update, replaceIds });
         toast('מזל טוב! הספק נבחר 🎉');
+      },
+    });
+  }
+
+  // ---------- גיבוי ושחזור ----------
+  function b64(buf) {
+    const bytes = new Uint8Array(buf); let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function unb64(str) { const s = atob(str); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
+  function saveBlob(name, blob) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function makeBackup(label = '') {
+    const r = await fetch('/api/backup', { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('backup');
+    const data = await r.json();
+    for (let i = 0; i < data.files.length; i++) {
+      const f = data.files[i];
+      toast(`מגבה קבצים ${i + 1}/${data.files.length}…`);
+      const fr = await fetch(`/api/files?id=${f.id}`, { credentials: 'same-origin' });
+      if (fr.ok) f.data = b64(await fr.arrayBuffer());
+    }
+    const d = new Date(); const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    saveBlob(`גיבוי-חתונה-${stamp}${label}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    return data;
+  }
+  async function restoreBackup(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { return toast('הקובץ לא נקרא – צריך קובץ גיבוי ‎.json'); }
+    if (data.app !== 'zohar-ziv-wedding') return toast('זה לא קובץ גיבוי של האתר');
+    const when = data.exported_at ? new Date(data.exported_at).toLocaleString('he-IL') : '';
+    openModal('שחזור מגיבוי', `
+      <p style="margin:0">הגיבוי מ-<b>${esc(when)}</b>: ${data.budget_items.length} שורות תקציב, ${data.vendors.length} ספקים, ${data.payments.length} תשלומים, ${(data.files || []).length} קבצים.</p>
+      <div class="already"><b>כל הנתונים שיש עכשיו באתר יוחלפו בנתוני הגיבוי.</b> לפני השחזור יורד אוטומטית גיבוי של המצב הנוכחי, ליתר ביטחון.</div>
+      <label class="field"><span>כדי לאשר, כתבו <b>שחזור</b></span><input type="text" name="confirm" autocomplete="off" required></label>
+    `, {
+      okLabel: 'לשחזר',
+      submit: async (f) => {
+        if (f.confirm.trim() !== 'שחזור') { toast('צריך לכתוב "שחזור"'); throw new Error('confirm'); }
+        toast('שומר גיבוי של המצב הנוכחי…');
+        await makeBackup('-לפני-שחזור');
+        const { files = [], ...rest } = data;
+        const r = await fetch('/api/backup', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rest) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(j.error || 'השחזור נכשל'); throw new Error('restore'); }
+        let failed = 0;
+        for (let i = 0; i < files.length; i++) {
+          const x = files[i]; if (!x.data) { failed++; continue; }
+          toast(`משחזר קבצים ${i + 1}/${files.length}…`);
+          const up = await fetch(`/api/files?vendor=${x.vendor_id}&name=${encodeURIComponent(x.name)}&type=${encodeURIComponent(x.mime || '')}`, {
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: unb64(x.data) });
+          if (!up.ok) failed++;
+        }
+        await reload();
+        toast(failed ? `שוחזר ✓ (${failed} קבצים לא שוחזרו)` : 'השחזור הושלם ✓');
       },
     });
   }
@@ -643,6 +723,14 @@
           <h2>ייצוא</h2>
           <p class="muted" style="margin-top:0">קבצי CSV שנפתחים באקסל.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="export-budget">⬇ תקציב</button><button class="btn ghost" data-act="export-vendors">⬇ ספקים</button><button class="btn ghost" data-act="export-payments">⬇ תשלומים</button></div>
+        </div>
+        <div class="card">
+          <h2>גיבוי מלא</h2>
+          <p class="muted" style="margin-top:0">קובץ אחד עם כל הנתונים: תקציב, ספקים, תשלומים, הגדרות וגם החוזים שצירפתן. כדאי לשמור אחד מדי פעם.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" data-act="backup">⬇ הורדת גיבוי מלא</button>
+            <label class="btn ghost file-btn">⬆ שחזור מגיבוי<input type="file" class="sr-file" data-act="restore" accept=".json,application/json"></label>
+          </div>
         </div>
         <div class="card">
           <h2>חשבון</h2>
@@ -765,12 +853,19 @@
         ...S.vendors.map((v) => [v.category, v.name, v.price ?? '', v.price_text, STATUS_TXT[v.status], v.rating, v.location, v.phone, v.deposit, v.includes, v.notes])])); break;
       case 'export-payments': download('תשלומים.csv', csv([['תאריך', 'על מה', 'קטגוריה', 'סכום', 'מי שילם', 'אופן תשלום', 'הערה'],
         ...S.payments.map((p) => { const b = S.budget.find((x) => x.id === p.budget_item_id); return [fmtIso(p.paid_on), whatOf(p), b ? b.category : '', p.amount, p.payer, p.method, p.note]; })])); break;
+      case 'backup': {
+        el.disabled = true;
+        try { const d = await makeBackup(); toast(`הגיבוי ירד ✓ (${d.vendors.length} ספקים, ${d.files.length} קבצים)`); }
+        catch { toast('הגיבוי נכשל'); }
+        el.disabled = false; break;
+      }
       case 'logout': await fetch('/api/login', { method: 'DELETE' }); location.reload(); break;
     }
   });
 
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.act === 'restore' && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; restoreBackup(f); return; }
     if (t.dataset.act === 'upload' && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; uploadFile(Number(t.dataset.vendor), f); return; }
     if (t.dataset.act === 'vsort') { ui.vendorSort = t.value; saveUi(); render(); }
     if (t.dataset.inc) { const inc = S.settings.income; inc[t.dataset.inc] = Number(t.value) || 0; saveSettings({ income: inc }, true); }

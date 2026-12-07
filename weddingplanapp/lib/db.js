@@ -178,4 +178,4 @@ async function autoLinkOnce() {
 
 function resetSchema() { ready = null; }
 
-module.exports = { q, ensureSchema, resetSchema };
+module.exports = { q, ensureSchema, resetSchema, getPool };
