@@ -461,3 +461,12 @@ code { background: var(--blush); color: var(--red-dark); padding: 1px 6px; borde
 .already .check { color: var(--ink); }
 
 .vtab-add { border-style: dashed; color: var(--red); }
+
+/* טלפון: חיוג ווואטסאפ */
+.phone-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.call { background: var(--ok); box-shadow: 0 3px 10px rgba(30,138,90,.22); text-decoration: none; }
+.btn.call:hover { background: #17724A; }
+.btn.wa { background: #fff; color: #128C4A; box-shadow: inset 0 0 0 1.5px #BFE3CE; text-decoration: none; }
+.btn.wa:hover { background: var(--ok-bg); }
+.add-phone { justify-self: start; align-self: flex-start; }
+.cmp .phone-row { flex-wrap: nowrap; }

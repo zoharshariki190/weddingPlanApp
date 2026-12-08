@@ -538,6 +538,17 @@
     await reload(); toast('הקובץ נשמר ✓');
   }
 
+  // ---------- טלפונים ----------
+  const telDigits = (p) => String(p || '').replace(/[^\d+]/g, '');
+  const waNumber = (p) => { let d = telDigits(p).replace(/^\+/, ''); if (d.startsWith('0')) d = '972' + d.slice(1); return d; };
+  function phoneBox(v, compact = false) {
+    if (!v.phone) return `<button type="button" class="btn sm ghost add-phone" data-act="add-phone" data-id="${v.id}">📞 הוספת טלפון</button>`;
+    return `<div class="phone-row">
+      <a class="btn sm call" href="tel:${esc(telDigits(v.phone))}">📞 ${compact ? '' : 'חיוג · '}<span class="num" dir="ltr">${esc(v.phone)}</span></a>
+      <a class="btn sm wa" href="https://wa.me/${esc(waNumber(v.phone))}" target="_blank" rel="noopener" title="וואטסאפ">💬${compact ? '' : ' וואטסאפ'}</a>
+    </div>`;
+  }
+
   function vendorCard(v, minPrice) {
     const inc = lines(v.includes);
     const best = v.price != null && v.price === minPrice && v.status !== 'rejected';
@@ -551,7 +562,8 @@
       <div class="price num">${v.price != null ? money(v.price) + (v.price_text ? `<small>${esc(v.price_text)}</small>` : '')
         : v.price_text ? esc(v.price_text) : '<span class="muted" style="font-size:1.1rem">אין הצעת מחיר</span>'}</div>
       ${diffHtml(v)}
-      ${v.location || v.phone || v.deposit ? `<div class="meta">${v.location ? `<span>📍 ${esc(v.location)}</span>` : ''}${v.phone ? `<a href="tel:${esc(v.phone)}">📞 ${esc(v.phone)}</a>` : ''}${v.deposit ? `<span>💳 מקדמה ${money(v.deposit)}</span>` : ''}</div>` : ''}
+      ${phoneBox(v)}
+      ${v.location || v.deposit ? `<div class="meta">${v.location ? `<span>📍 ${esc(v.location)}</span>` : ''}${v.deposit ? `<span>💳 מקדמה ${money(v.deposit)}</span>` : ''}</div>` : ''}
       ${inc.length ? `<ul class="incl">${inc.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${v.notes ? `<div class="notes ${v.notes.length > 160 ? 'clamp' : ''}">${esc(v.notes)}</div>${v.notes.length > 160 ? '<button class="more" data-act="more">קראו עוד</button>' : ''}` : ''}
       ${filesBox(v)}
@@ -572,6 +584,7 @@
       ['מול התקציב', (v) => diffHtml(v) || '—'],
       ['דירוג', (v) => stars(v)],
       ['מה כלול', (v) => `<div class="pre">${esc(v.includes) || '—'}</div>`],
+      ['טלפון', (v) => phoneBox(v, true)],
       ['מיקום', (v) => esc(v.location) || '—'],
       ['מקדמה', (v) => (v.deposit ? money(v.deposit) : '—')],
       ['חוזה / קבצים', (v) => filesBox(v, true)],
@@ -629,7 +642,7 @@
       </div>
       <div class="row3">
         <label class="field"><span>מיקום</span><input type="text" name="location" value="${esc(v.location || '')}"></label>
-        <label class="field"><span>טלפון</span><input type="tel" name="phone" value="${esc(v.phone || '')}"></label>
+        <label class="field"><span>טלפון</span><input type="tel" name="phone" inputmode="tel" dir="ltr" placeholder="050-1234567" value="${esc(v.phone || '')}"></label>
         <label class="field"><span>מקדמה ששולמה (₪)</span><input type="number" inputmode="decimal" name="deposit" value="${v.deposit || ''}"></label>
       </div>
       <label class="field"><span>מה כלול (שורה לכל פריט)</span><textarea name="includes">${esc(v.includes || '')}</textarea></label>
@@ -881,6 +894,14 @@
       case 'vview': ui.vendorView = el.dataset.v; saveUi(); render(); break;
       case 'add-vendor': vendorModal({}); break;
       case 'add-vcat': vcatModal(); break;
+      case 'add-phone': {
+        const v = vendor();
+        openModal(`טלפון של ${v.name}`, `<label class="field"><span>מספר טלפון</span>
+          <input type="tel" name="phone" inputmode="tel" dir="ltr" placeholder="050-1234567" autocomplete="off" required></label>`, {
+          submit: async (f) => { await api('vendor.upsert', { item: { ...v, phone: f.phone.trim() } }); toast('הטלפון נשמר ✓'); },
+        });
+        break;
+      }
       case 'del-vcat': if (confirm(`למחוק את הקטגוריה "${el.dataset.cat}"?`)) { await api('vcat.delete', { name: el.dataset.cat }); ui.vendorCat = null; saveUi(); render(); toast('הקטגוריה נמחקה'); } break;
       case 'edit-vendor': vendorModal(vendor()); break;
       case 'choose': chooseModal(vendor()); break;
