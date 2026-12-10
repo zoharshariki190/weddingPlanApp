@@ -575,7 +575,10 @@
     return `<div class="card vcard ${v.status}">
       ${v.has_photo ? `<label class="vphoto" title="החלפת תמונה"><img src="${photoUrl(v)}" alt="${esc(v.name)}" loading="lazy">
           <input type="file" class="sr-file" data-act="upload-photo" data-vendor="${v.id}" accept="image/*"></label>`
-        : `<label class="vphoto-add">🖼️ הוספת תמונה<input type="file" class="sr-file" data-act="upload-photo" data-vendor="${v.id}" accept="image/*"></label>`}
+        : `<label class="vphoto vphoto-empty" title="הוספת תמונה">
+            <span class="ve-icon" aria-hidden="true">${catIcon(v.category)}</span>
+            <span class="ve-add">🖼️ הוספת תמונה</span>
+            <input type="file" class="sr-file" data-act="upload-photo" data-vendor="${v.id}" accept="image/*"></label>`}
       <div class="top">
         <div><h3>${esc(v.name)}</h3>${stars(v)}</div>
         <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
