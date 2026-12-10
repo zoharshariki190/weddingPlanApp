@@ -10,7 +10,10 @@ async function state() {
   const [s, b, v, p, f] = await Promise.all([
     q('SELECT data FROM settings WHERE id = 1'),
     q('SELECT * FROM budget_items ORDER BY sort, id'),
-    q('SELECT * FROM vendors ORDER BY sort, id'),
+    q(`SELECT id, category, name, price, price_text, includes, location, phone, notes, status, deposit, rating,
+              budget_item_id, sort, created_at, instagram, (photo IS NOT NULL) AS has_photo,
+              COALESCE(EXTRACT(EPOCH FROM photo_at)::bigint, 0) AS photo_v
+       FROM vendors ORDER BY sort, id`),
     q(`SELECT id, budget_item_id, amount, payer, method, description, note, to_char(paid_on, 'YYYY-MM-DD') AS paid_on, created_at
        FROM payments ORDER BY paid_on DESC NULLS LAST, id DESC`),
     q('SELECT id, vendor_id, name, mime, size, created_at FROM vendor_files ORDER BY id'),
@@ -65,14 +68,16 @@ const ops = {
     const status = STATUSES.includes(item.status) ? item.status : 'considering';
     const vals = [str(item.category, 100) || 'כללי', str(item.name, 200) || 'ספק חדש', num(item.price), str(item.price_text, 100),
       str(item.includes), str(item.location, 200), str(item.phone, 50), str(item.notes), status, num(item.deposit) || 0,
-      Math.max(0, Math.min(5, parseInt(item.rating) || 0)), num(item.budget_item_id)];
+      Math.max(0, Math.min(5, parseInt(item.rating) || 0)), num(item.budget_item_id), str(item.instagram, 300).trim()];
     if (item.id) {
       await q(`UPDATE vendors SET category=$1, name=$2, price=$3, price_text=$4, includes=$5, location=$6, phone=$7, notes=$8,
-               status=$9, deposit=$10, rating=$11, budget_item_id=$12 WHERE id=$13`, [...vals, item.id]);
-    } else {
-      await q(`INSERT INTO vendors (category, name, price, price_text, includes, location, phone, notes, status, deposit, rating, budget_item_id, sort)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [...vals, await nextSort('vendors')]);
+               status=$9, deposit=$10, rating=$11, budget_item_id=$12, instagram=$13 WHERE id=$14`, [...vals, item.id]);
+      return { savedId: Number(item.id) };
     }
+    const r = await q(`INSERT INTO vendors (category, name, price, price_text, includes, location, phone, notes, status, deposit, rating,
+             budget_item_id, instagram, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      [...vals, await nextSort('vendors')]);
+    return { savedId: r.rows[0].id };
   },
   async 'vendor.delete'({ id }) {
     await q('DELETE FROM vendor_files WHERE vendor_id = $1', [id]);
@@ -167,8 +172,8 @@ module.exports = async (req, res) => {
       const body = await readBody(req);
       const fn = ops[body.op];
       if (!fn) return send(res, 400, { error: 'פעולה לא מוכרת' });
-      await fn(body);
-      return send(res, 200, await state());
+      const extra = await fn(body);
+      return send(res, 200, { ...(await state()), ...(extra || {}) });
     }
     send(res, 405, { error: 'Method not allowed' });
   } catch (e) {

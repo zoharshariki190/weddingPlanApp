@@ -91,6 +91,11 @@ function ensureSchema() {
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
       await q('CREATE INDEX IF NOT EXISTS vendor_files_vendor ON vendor_files (vendor_id)');
+      // תמונה וקישור לאינסטגרם לכל ספק (התמונה לא נשלחת עם שאר הנתונים – רק דרך /api/photo)
+      await q(`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS instagram TEXT NOT NULL DEFAULT ''`);
+      await q('ALTER TABLE vendors ADD COLUMN IF NOT EXISTS photo BYTEA');
+      await q(`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS photo_mime TEXT NOT NULL DEFAULT ''`);
+      await q('ALTER TABLE vendors ADD COLUMN IF NOT EXISTS photo_at TIMESTAMPTZ');
       // "על מה שילמנו" – טקסט חופשי (נוסף אחרי הגרסה הראשונה)
       await q(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`);
       await q(`UPDATE payments SET description = note, note = '' WHERE description = '' AND note <> ''`);

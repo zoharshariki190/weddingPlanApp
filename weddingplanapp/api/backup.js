@@ -6,7 +6,7 @@ const { send, readBody, isAuthed } = require('../lib/http');
 
 const TABLES = {
   budget_items: ['id', 'category', 'name', 'qty', 'unit_price', 'amount', 'paid', 'note', 'sort', 'created_at'],
-  vendors: ['id', 'category', 'name', 'price', 'price_text', 'includes', 'location', 'phone', 'notes', 'status', 'deposit', 'rating', 'budget_item_id', 'sort', 'created_at'],
+  vendors: ['id', 'category', 'name', 'price', 'price_text', 'includes', 'location', 'phone', 'notes', 'status', 'deposit', 'rating', 'budget_item_id', 'sort', 'created_at', 'instagram'],
   payments: ['id', 'budget_item_id', 'amount', 'payer', 'method', 'paid_on', 'description', 'note', 'created_at'],
 };
 
@@ -23,6 +23,7 @@ module.exports = async (req, res) => {
       }
       for (const p of out.payments) if (p.paid_on instanceof Date) p.paid_on = p.paid_on.toISOString().slice(0, 10);
       out.files = (await q('SELECT id, vendor_id, name, mime, size, created_at FROM vendor_files ORDER BY id')).rows;
+      out.photos = (await q('SELECT id AS vendor_id, photo_mime AS mime FROM vendors WHERE photo IS NOT NULL ORDER BY id')).rows;
       return send(res, 200, out, { 'Content-Disposition': 'attachment; filename="wedding-backup.json"' });
     }
 
