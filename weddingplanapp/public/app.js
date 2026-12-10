@@ -526,24 +526,13 @@
       img.src = url;
     });
   }
-  // ---------- תמונה ואינסטגרם ----------
-  const photoUrl = (v) => `/api/photo?vendor=${v.id}&v=${v.photo_v || 0}`;
+  // ---------- אינסטגרם ----------
   function igHandle(s) {
     s = String(s || '').trim(); if (!s) return '';
     const m = s.match(/instagram\.com\/([A-Za-z0-9._]+)/i);
     return (m ? m[1] : s.replace(/^@/, '').split(/[/?#\s]/)[0]).trim();
   }
   const igUrl = (s) => (/^https?:\/\//i.test(String(s).trim()) ? String(s).trim() : `https://instagram.com/${encodeURIComponent(igHandle(s))}`);
-  async function uploadPhoto(vendorId, file) {
-    if (!/^image\//.test(file.type || '') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) return toast('צריך לבחור קובץ תמונה');
-    toast('מעלה תמונה…');
-    const small = await shrinkImage(file, 900, 0.82);   // בערך 100KB – מהיר גם בטלפון
-    const r = await fetch(`/api/photo?vendor=${vendorId}&type=${encodeURIComponent(small.type || 'image/jpeg')}`, {
-      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: small });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(j.error || 'העלאת התמונה נכשלה'); return false; }
-    return true;
-  }
 
   async function uploadFile(vendorId, file) {
     if (/^image\//.test(file.type) && !/gif|svg/.test(file.type) && file.size > 1.5 * 1048576) file = await shrinkImage(file);
@@ -573,12 +562,6 @@
     const inc = lines(v.includes);
     const best = v.price != null && v.price === minPrice && v.status !== 'rejected';
     return `<div class="card vcard ${v.status}">
-      ${v.has_photo ? `<label class="vphoto" title="החלפת תמונה"><img src="${photoUrl(v)}" alt="${esc(v.name)}" loading="lazy">
-          <input type="file" class="sr-file" data-act="upload-photo" data-vendor="${v.id}" accept="image/*"></label>`
-        : `<label class="vphoto vphoto-empty" title="הוספת תמונה">
-            <span class="ve-icon" aria-hidden="true">${catIcon(v.category)}</span>
-            <span class="ve-add">🖼️ הוספת תמונה</span>
-            <input type="file" class="sr-file" data-act="upload-photo" data-vendor="${v.id}" accept="image/*"></label>`}
       <div class="top">
         <div><h3>${esc(v.name)}</h3>${stars(v)}</div>
         <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
@@ -619,8 +602,7 @@
         : v.status !== 'chosen' ? `<button class="btn sm ok" data-act="choose" data-id="${v.id}">בחרנו!</button> <button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`
         : `<button class="btn sm ghost" data-act="edit-vendor" data-id="${v.id}">עריכה</button>`],
     ];
-    return `<div class="cmp-wrap"><table class="cmp"><thead><tr><th></th>${list.map((v) => `<th class="${v.status === 'rejected' ? 'col-rej' : ''}">${
-      v.has_photo ? `<img class="th-photo" src="${photoUrl(v)}" alt="" loading="lazy">` : ''}${esc(v.name)}</th>`).join('')}</tr></thead>
+    return `<div class="cmp-wrap"><table class="cmp"><thead><tr><th></th>${list.map((v) => `<th class="${v.status === 'rejected' ? 'col-rej' : ''}">${esc(v.name)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map(([label, f, best]) => `<tr><th>${label}</th>${list.map((v) =>
         `<td class="${best && best(v) ? 'best' : ''} ${v.status === 'chosen' ? 'col-chosen' : ''} ${v.status === 'rejected' ? 'col-rej' : ''}">${f(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
@@ -672,15 +654,7 @@
         <label class="field"><span>טלפון</span><input type="tel" name="phone" inputmode="tel" dir="ltr" placeholder="050-1234567" value="${esc(v.phone || '')}"></label>
         <label class="field"><span>מקדמה ששולמה (₪)</span><input type="number" inputmode="decimal" name="deposit" value="${v.deposit || ''}"></label>
       </div>
-      <div class="row2 photo-row">
-        <div class="field"><span>תמונה</span>
-          <div class="photo-pick">
-            <img class="pp-preview" ${v.has_photo ? `src="${photoUrl(v)}"` : 'hidden'} alt="">
-            <label class="btn sm soft file-btn">🖼️ ${v.has_photo ? 'החלפה' : 'בחירת תמונה'}<input type="file" class="sr-file" name="photo_file" accept="image/*"></label>
-            ${v.has_photo ? '<label class="check small"><input type="checkbox" name="photo_remove"> הסרה</label>' : ''}
-          </div></div>
         <label class="field"><span>אינסטגרם (קישור או @שם)</span><input type="text" name="instagram" dir="ltr" placeholder="@name או https://instagram.com/…" value="${esc(v.instagram || '')}"></label>
-      </div>
       <label class="field"><span>מה כלול (שורה לכל פריט)</span><textarea name="includes">${esc(v.includes || '')}</textarea></label>
       <label class="field"><span>הערות והתרשמות</span><textarea name="notes" rows="4">${esc(v.notes || '')}</textarea></label>
       <div class="row2">
@@ -691,17 +665,8 @@
       <input type="hidden" name="rating" value="${v.rating || 0}">
     `, {
       danger: v.id ? { label: 'מחיקה', fn: async () => { if (confirm(`למחוק את ${v.name}?`)) { await api('vendor.delete', { id: v.id }); return true; } } } : null,
-      onOpen: (m) => {
-        const inp = $('[name=photo_file]', m), prev = $('.pp-preview', m);
-        inp.addEventListener('change', () => { const file = inp.files[0]; if (file) { prev.src = URL.createObjectURL(file); prev.hidden = false; } });
-      },
-      submit: async (f, m) => {
-        const file = $('[name=photo_file]', m).files[0];
-        const { photo_file, photo_remove, ...item } = f;
-        const j = await api('vendor.upsert', { item: { ...item, id: v.id } });
-        const vid = j.savedId || v.id;
-        if (file && vid) { if (await uploadPhoto(vid, file)) await reload(); }
-        else if (photo_remove && vid) { await fetch(`/api/photo?vendor=${vid}`, { method: 'DELETE', credentials: 'same-origin' }); await reload(); }
+      submit: async (f) => {
+        await api('vendor.upsert', { item: { ...f, id: v.id } });
         ui.vendorCat = f.category; saveUi(); render();
         toast('נשמר ✓');
       },
@@ -993,11 +958,6 @@
 
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.dataset.act === 'upload-photo' && t.files && t.files[0]) {
-      const f = t.files[0]; t.value = '';
-      uploadPhoto(Number(t.dataset.vendor), f).then(async (ok) => { if (ok) { await reload(); toast('התמונה נשמרה ✓'); } });
-      return;
-    }
     if (t.dataset.act === 'restore' && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; restoreBackup(f); return; }
     if (t.dataset.act === 'upload' && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; uploadFile(Number(t.dataset.vendor), f); return; }
     if (t.dataset.act === 'vsort') { ui.vendorSort = t.value; saveUi(); render(); }
